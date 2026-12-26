@@ -38,4 +38,10 @@ describe('finalWinProbabilities', () => {
     expect(last).toBeGreaterThan(ML[2]);
     expect(last).toBeLessThan(MARKET[2]);
   });
+
+  it('ML と市場の意見が正反対なら、市場の順に並ぶ', () => {
+    const [first, , last] = finalWinProbabilities(ML, MARKET, 'odds');
+
+    expect(last).toBeGreaterThan(first);
+  });
 });

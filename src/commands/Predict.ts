@@ -6,7 +6,7 @@
  *
  * 旧実装は「馬の通算勝率をそのまま勝率とみなし、0.5 で頭打ちにする」という
  * レース文脈を無視した統計だったため廃止した。現在は:
- * - 単勝確率 = 人気を使わないMLと市場確率を半々に混ぜた最終確率（**合計100%**）
+ * - 単勝確率 = 人気を使わないMLと市場確率を混ぜた最終確率（**合計100%**）
  * - 複勝確率 = 単勝確率から Harville 式で計算（**合計300%**）
  * となり、推奨閾値もこの定義に合わせている。
  *
@@ -15,6 +15,7 @@
 
 import { DatabaseConnection } from '@/database/DatabaseConnection';
 import { RaceQueryRepository } from '@/repositories/queries/RaceQueryRepository';
+import { BLEND_RATIO_LABEL } from '@/models/FinalProbability';
 import { MachineLearningModel, type PredictionResult } from '@/models/MachineLearningModel';
 
 /** 馬券推奨の閾値（レース内正規化済み確率に対する基準） */
@@ -141,7 +142,7 @@ export class Predict {
 
     console.log('');
     if (noMarket || !this.ml.isTrained()) return;
-    console.log('※ 最終確率は、人気を使わないMLと市場確率を半々に混ぜたもの');
+    console.log(`※ 最終確率は、人気を使わないMLと市場確率を混ぜたもの（${BLEND_RATIO_LABEL}）`);
     console.log('');
   }
 

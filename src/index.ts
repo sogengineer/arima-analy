@@ -14,6 +14,7 @@ import { ImportResults } from './commands/ImportResults';
 import { FetchResults } from './commands/FetchResults';
 import { ExtractData } from './commands/ExtractData';
 import { RebuildStats } from './commands/RebuildStats';
+import { BLEND_RATIO_LABEL } from './models/FinalProbability';
 import type { PredictionResult } from './models/MachineLearningModel';
 
 /**
@@ -58,7 +59,7 @@ function printMlPredictions(predictions: PredictionResult[], trained: boolean): 
 
   console.log('\n※ 単勝はレース内合計100%、複勝は合計300%（3着以内が3頭）');
   if (trained && !noMarket) {
-    console.log('※ 最終確率は、人気を使わないMLと市場確率を半々に混ぜたもの');
+    console.log(`※ 最終確率は、人気を使わないMLと市場確率を混ぜたもの（${BLEND_RATIO_LABEL}）`);
   }
   console.log('※ 確率の精度は `arima ml --validate` の採用ゲートで確認すること');
 }
@@ -140,7 +141,7 @@ program
 
 program
   .command('ml')
-  .description('機械学習予測（人気を使わないMLと市場確率を半々に混ぜる）')
+  .description(`機械学習予測（人気を使わないMLと市場確率を混ぜる。${BLEND_RATIO_LABEL}）`)
   .option('-r, --race <id>', '対象レースID')
   .option('-t, --train', 'モデルを訓練のみ実行')
   .option('-c, --cross-check', 'スコアリング結果とクロスチェック')

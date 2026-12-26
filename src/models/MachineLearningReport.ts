@@ -5,6 +5,7 @@
  * 数値は呼び出し側で確定済み。ここでは整形して console へ出すだけ。
  */
 
+import { BLEND_RATIO_LABEL } from './FinalProbability';
 import type {
   AdoptionGate,
   CalibrationBin,
@@ -154,7 +155,7 @@ function displayBaselineComparison(result: WalkForwardResult): void {
   row('top-3 再現率', m => m.top3Recall, 3);
   row('Spearman', m => m.spearman, 3);
   row('単勝回収率', m => m.winRoi, 3);
-  console.log('\n  ※ 最終確率 = ML評価と市場確率を半々');
+  console.log(`\n  ※ 最終確率 = ML評価と市場確率の混合（${BLEND_RATIO_LABEL}）`);
   console.log('  ※ ML評価 = 人気・オッズを使わない');
   console.log(
     `  ※ 「小モデル」= 市場系 + ${SMALL_MODEL_EXTRA_FEATURES} の計 ${SMALL_MODEL_FEATURE_NAMES.length} 次元だけで同じ手続きで学習した同型モデル`

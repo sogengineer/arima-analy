@@ -8,8 +8,13 @@
 import type { MarketProbSource } from '@/features/MarketProbability';
 import { clampProbability, softmax } from './MachineLearningMath';
 
-/** 混合で市場確率に置く重み */
-export const MARKET_BLEND_WEIGHT = 0.5;
+/** 混合で市場確率に置く重み。上げるほど的中率は人気に近づき、MLの意見は減る */
+export const MARKET_BLEND_WEIGHT = 0.6;
+
+const marketPercent = Math.round(MARKET_BLEND_WEIGHT * 100);
+
+/** 画面に出す混合の割合。重みを変えたときに表示がずれないよう、ここで組み立てる */
+export const BLEND_RATIO_LABEL = `ML ${100 - marketPercent}%・市場 ${marketPercent}%`;
 
 /**
  * @param mlProbs - MLの単勝確率

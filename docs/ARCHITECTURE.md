@@ -139,7 +139,7 @@ sequenceDiagram
     FB-->>ML: 特徴量と市場の確率
     ML->>Model: ML評価を計算
     Model-->>ML: ML評価
-    ML->>Final: ML評価と市場の確率を半々に混ぜる
+    ML->>Final: ML評価と市場の確率を4対6で混ぜる
     Final-->>ML: 最終の単勝確率
     ML->>ML: 単勝確率から複勝確率を計算
     ML-->>User: PredictionResult[]（最終の単勝確率の順）
@@ -277,7 +277,7 @@ flowchart TB
     end
 
     features --> scoring["スコアリング<br/>・重み付け合計<br/>・SCORE_WEIGHTS参照"]
-    features --> ml["ML予測<br/>・人気を使わないML<br/>・市場と半々に混合"]
+    features --> ml["ML予測<br/>・人気を使わないML<br/>・市場と4対6で混合"]
 
     scoring --> scoreResult["総合スコア<br/>(0-100点)"]
     ml --> mlResult["複勝確率<br/>(0-100%)"]
