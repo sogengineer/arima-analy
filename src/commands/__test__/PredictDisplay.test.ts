@@ -27,7 +27,7 @@ function prediction(
     popularity: 1,
     mlContributions: [],
     ruleTotalScore: 50,
-    features: { marketProbSource, jockeyWinRate: 0.181, trainerWinRate: 0.092 } as PredictionResult['features'],
+    features: { marketProbSource } as PredictionResult['features'],
     featureImportance: [],
     ...overrides
   };
@@ -94,7 +94,7 @@ describe('predict の表示', () => {
     expect(rowOf('アドマイヤ')).toStartWith('--番 アドマイヤ');
     expect(rowOf('アドマイヤ')).toContain(' 7.4%   43.4%     3位     -      -');
     expect(output()).toContain('※ 単勝は、人気を使わないMLと市場確率を混ぜた最終確率');
-    expect(output()).toContain('2以内は「ほぼ一致」、MLが3つ以上 上なら「ML推し」');
+    expect(output()).toContain('（0は一致、2以内はほぼ一致、MLが3つ以上 上ならML推し、人気が3つ以上 上なら人気先行）');
   });
 
   it('市場が無いレースは、人気と判定を出さず、注記も出さない', () => {
@@ -111,7 +111,7 @@ describe('predict の表示', () => {
     expect(output()).not.toContain('※');
   });
 
-  it('内訳は、倍率の目立つものを上下3つまで出し、勝率だけ値を添える', () => {
+  it('内訳は、倍率の目立つものを上下3つまで、値を添えずに出す', () => {
     printMlBreakdown([
       prediction({
         mlContributions: contributions({
@@ -129,8 +129,8 @@ describe('predict の表示', () => {
     ]);
 
     expect(output()).toContain(' 1番 テスト馬: ML評価14.4%（1位） / 市場18.1%（1番人気）');
-    expect(output()).toContain('   上げた点: 騎手の勝率18.1% ×1.42 / 過去走での人気 ×1.39 / 走破タイム ×1.24\n');
-    expect(output()).toContain('   下げた点: 調教師の勝率9.2% ×0.50 / 前走の着順 ×0.70 / 斤量 ×0.90\n');
+    expect(output()).toContain('   上げた点: 騎手の勝率 ×1.42 / 過去走での人気 ×1.39 / 走破タイム ×1.24\n');
+    expect(output()).toContain('   下げた点: 調教師の勝率 ×0.50 / 前走の着順 ×0.70 / 斤量 ×0.90\n');
   });
 
   it('内訳は上位3頭だけで、挙げるものが無ければ「なし」', () => {

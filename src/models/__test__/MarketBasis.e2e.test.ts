@@ -130,7 +130,7 @@ describe('市場情報の有無と予測', () => {
     });
   });
 
-  it('内訳の倍率は、特徴量ごとにレースの平均が 1 になる', async () => {
+  it('内訳の倍率は、特徴量ごとにレース内で掛け合わせると 1 になる', async () => {
     const predictions = await ml.predict(addFutureRace(testDb, 1, [1.3, 12, 18, 25, 40, 60]));
     const logsOf = (index: number) =>
       predictions.map(p => Math.log(p.mlContributions?.[index].multiplier ?? Number.NaN));

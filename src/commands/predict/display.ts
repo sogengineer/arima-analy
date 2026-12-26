@@ -102,7 +102,7 @@ function printTableNotes(): void {
   const farGap = CLOSE_RANK_GAP + 1;
   console.log(`※ 単勝は、人気を使わないMLと市場確率を混ぜた最終確率（${BLEND_RATIO_LABEL}）`);
   console.log(
-    `※ 判定はML順位と人気の差。${CLOSE_RANK_GAP}以内は「ほぼ一致」、MLが${farGap}つ以上 上なら「ML推し」、人気が${farGap}つ以上 上なら「人気先行」`
+    `※ 判定はML順位と人気の差（0は一致、${CLOSE_RANK_GAP}以内はほぼ一致、MLが${farGap}つ以上 上ならML推し、人気が${farGap}つ以上 上なら人気先行）`
   );
   console.log('   当たりやすさは判定ではなく、単勝で見てください');
   console.log('');
@@ -119,23 +119,14 @@ export function printPredictionTable(predictions: PredictionResult[], trained: b
   if (trained && !lacksMarket(predictions)) printTableNotes();
 }
 
-function contributionText(contribution: MlContribution, prediction: PredictionResult): string {
-  const { name, multiplier } = contribution;
-  // 値を添えるのは2つだけ。ほかは不明を平均などで埋めるので、実際の値のように見せない
-  const rates: Record<string, number> = {
-    騎手勝率: prediction.features.jockeyWinRate,
-    調教師勝率: prediction.features.trainerWinRate
-  };
-  const value = name in rates ? percent(rates[name]) : '';
-  return `${ML_FEATURE_LABELS[name] ?? name}${value} ×${multiplier.toFixed(2)}`;
+/** 特徴量の値は添えない。勝率は平均に寄せ、不明は平均などで埋めてあり、実績のように見えるため */
+function contributionText({ name, multiplier }: MlContribution): string {
+  return `${ML_FEATURE_LABELS[name] ?? name} ×${multiplier.toFixed(2)}`;
 }
 
-function contributionList(contributions: MlContribution[], prediction: PredictionResult): string {
+function contributionList(contributions: MlContribution[]): string {
   if (contributions.length === 0) return 'なし';
-  return contributions
-    .slice(0, LISTED_CONTRIBUTIONS)
-    .map(c => contributionText(c, prediction))
-    .join(' / ');
+  return contributions.slice(0, LISTED_CONTRIBUTIONS).map(contributionText).join(' / ');
 }
 
 function marketText(prediction: PredictionResult): string {
@@ -157,8 +148,8 @@ function printHorseBreakdown(prediction: PredictionResult, predictions: Predicti
   const lowered = mlContributions
     .filter(c => c.multiplier <= 1 / NOTABLE_MULTIPLIER)
     .sort((a, b) => a.multiplier - b.multiplier);
-  console.log(`   上げた点: ${contributionList(raised, prediction)}`);
-  console.log(`   下げた点: ${contributionList(lowered, prediction)}`);
+  console.log(`   上げた点: ${contributionList(raised)}`);
+  console.log(`   下げた点: ${contributionList(lowered)}`);
 }
 
 /** 上位の馬の、MLが評価した点。未学習なら何も出さない */
