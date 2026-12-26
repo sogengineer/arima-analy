@@ -102,7 +102,7 @@ function printTableNotes(): void {
   const farGap = CLOSE_RANK_GAP + 1;
   console.log(`※ 単勝は、人気を使わないMLと市場確率を混ぜた最終確率（${BLEND_RATIO_LABEL}）`);
   console.log(
-    `※ 判定はML順位と人気の差（0は一致、${CLOSE_RANK_GAP}以内はほぼ一致、MLが${farGap}つ以上 上ならML推し、人気が${farGap}つ以上 上なら人気先行）`
+    `※ 判定はML順位と人気の差（0は一致、1〜${CLOSE_RANK_GAP}はほぼ一致、MLが${farGap}つ以上 上ならML推し、人気が${farGap}つ以上 上なら人気先行）`
   );
   console.log('   当たりやすさは判定ではなく、単勝で見てください');
   console.log('');

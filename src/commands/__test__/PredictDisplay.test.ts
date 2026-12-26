@@ -27,7 +27,8 @@ function prediction(
     popularity: 1,
     mlContributions: [],
     ruleTotalScore: 50,
-    features: { marketProbSource } as PredictionResult['features'],
+    // 勝率は、値があっても画面に出ないことを確かめるために入れておく
+    features: { marketProbSource, jockeyWinRate: 0.333, trainerWinRate: 0.222 } as PredictionResult['features'],
     featureImportance: [],
     ...overrides
   };
@@ -94,7 +95,7 @@ describe('predict の表示', () => {
     expect(rowOf('アドマイヤ')).toStartWith('--番 アドマイヤ');
     expect(rowOf('アドマイヤ')).toContain(' 7.4%   43.4%     3位     -      -');
     expect(output()).toContain('※ 単勝は、人気を使わないMLと市場確率を混ぜた最終確率');
-    expect(output()).toContain('（0は一致、2以内はほぼ一致、MLが3つ以上 上ならML推し、人気が3つ以上 上なら人気先行）');
+    expect(output()).toContain('（0は一致、1〜2はほぼ一致、MLが3つ以上 上ならML推し、人気が3つ以上 上なら人気先行）');
   });
 
   it('市場が無いレースは、人気と判定を出さず、注記も出さない', () => {
