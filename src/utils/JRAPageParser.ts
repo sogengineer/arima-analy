@@ -21,7 +21,8 @@ const ENTITIES: Record<string, string> = {
   '&gt;': '>',
   '&quot;': '"',
   '&#39;': "'",
-  '&nbsp;': ' '
+  '&nbsp;': ' ',
+  '&rarr;': '→'
 };
 
 /** 数値文字参照と主要な実体参照をデコードする */
@@ -50,6 +51,18 @@ export function parseCourseType(detail: string): RaceType {
     if (detail.includes(keyword)) return type;
   }
   return '芝';
+}
+
+/**
+ * 走破タイムの表記（"1:22.4" / "58.9"）をミリ秒に変換する
+ *
+ * @returns 解釈できない表記は undefined
+ */
+export function parseFinishTimeMs(time: string | undefined): number | undefined {
+  const match = time?.match(/^(?:(\d+):)?([0-5]?\d)\.(\d)$/);
+  if (!match) return undefined;
+  const [, minutes = '0', seconds, tenths] = match;
+  return (Number(minutes) * 600 + Number(seconds) * 10 + Number(tenths)) * 100;
 }
 
 const TRACK_CONDITIONS: readonly TrackCondition[] = ['良', '稍重', '重', '不良'];
@@ -111,11 +124,14 @@ export function parseRaceHeader(html: string): JRARaceHeader | null {
 
   const courseCell = typeBlock.match(/<div class="cell course">([\s\S]*?)<\/div>/)?.[1] ?? '';
   const distance = Number((courseCell.match(/コース：<\/span>\s*([\d,]+)/)?.[1] ?? '0').replace(/,/g, ''));
-  const courseDetail = courseCell.match(/<span class="detail">（([^）]*)）<\/span>/)?.[1];
+  const rawDetail = courseCell.match(/<span class="detail">（([^）]*)）<\/span>/)?.[1];
+  const courseDetail = rawDetail === undefined ? undefined : decodeEntities(rawDetail);
 
   if (!distance) return null;
 
-  const courseType = parseCourseType(courseDetail ?? '');
+  const ageCondition = pickCell('category');
+  // 障害のコース欄は「芝」「芝→ダート」で「障」を含まないので、年齢条件（障害3歳以上）で見分ける
+  const courseType = ageCondition?.includes('障害') ? '障害' : parseCourseType(courseDetail ?? '');
   const baba = parseBaba(html, courseType);
 
   return {
@@ -125,7 +141,7 @@ export function parseRaceHeader(html: string): JRARaceHeader | null {
     raceName,
     grade,
     raceClass: pickCell('class'),
-    ageCondition: pickCell('category'),
+    ageCondition,
     sexCondition: pickCell('rule')?.includes('牝') ? '牝' : undefined,
     weightCondition: pickCell('weight'),
     distance,

@@ -125,7 +125,7 @@ export class HorseDataExtractor {
     // 性別・年齢（例: "牡3" "牝4" "セ5"）。class="age" ブロックを優先し、
     // 見つからない場合は馬データ全体から検索。取得できなければ従来のデフォルト値
     const ageBlockMatch = horseData.match(/<p class="age">(.*?)<\/p>/);
-    const ageSexMatch = (ageBlockMatch ? ageBlockMatch[1] : horseData).match(/(牡|牝|セン|セ|騸)\s*(\d{1,2})/);
+    const ageSexMatch = (ageBlockMatch ? ageBlockMatch[1] : horseData).match(/(牡|牝|せん|セン|セ|騸)\s*(\d{1,2})/);
     const sex = normalizeSex(ageSexMatch?.[1]);
     const age = ageSexMatch ? Number.parseInt(ageSexMatch[2], 10) : 2;
 

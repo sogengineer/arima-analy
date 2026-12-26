@@ -2,6 +2,8 @@
  * JRA公式サイト（JRADB）のページから抽出するデータの型
  */
 
+import type { EntryImportData, ResultImportData } from '@/types/HorseData';
+
 export type RaceType = '芝' | 'ダート' | '障害';
 export type TrackCondition = '良' | '稍重' | '重' | '不良';
 
@@ -33,4 +35,27 @@ export interface JRARaceHeader {
   startTime?: string;
   /** 4回中山5日 */
   kaisaiLabel?: string;
+}
+
+/** 結果ページの出走馬1頭（除外・取消の馬は含まない） */
+export interface JRAResultRunner {
+  sex?: '牡' | '牝' | '騸';
+  age?: number;
+  trainerName?: string;
+  entry: EntryImportData;
+  result: ResultImportData;
+}
+
+export interface JRAResultRace {
+  header: JRARaceHeader;
+  runners: JRAResultRunner[];
+  /** 出走したのに読めなかった馬の数 */
+  unreadRunners: number;
+}
+
+/** 結果ページ1枚分（1開催日・1会場） */
+export interface JRAResultPage {
+  races: JRAResultRace[];
+  /** 読めなかったレース・馬の理由 */
+  skipped: string[];
 }

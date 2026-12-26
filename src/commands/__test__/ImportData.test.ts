@@ -4,6 +4,7 @@ import { Database } from 'bun:sqlite';
 import { createTestDb, type TestDatabase } from '@/test/helpers/testDb';
 import type { ExtractedRaceData, HorseData } from '@/types/HorseData';
 import { ImportData } from '@/commands/ImportData';
+import { parseFinishTimeMs } from '@/commands/importData/parsers';
 import { RebuildStats } from '@/commands/RebuildStats';
 
 /**
@@ -1209,9 +1210,10 @@ describe('ImportData - importExtractedJSON E2E', () => {
 
       const prevResult = db.prepare(
         'SELECT * FROM race_results WHERE entry_id = ?'
-      ).get(prevEntry.id) as { finish_position: number };
+      ).get(prevEntry.id) as { finish_position: number; finish_time_ms: number };
       expect(prevResult).toBeDefined();
       expect(prevResult.finish_position).toBe(2);
+      expect(prevResult.finish_time_ms).toBe(parseFinishTimeMs(createPreviousRace().time));
     } finally {
       db.close();
     }
@@ -1312,5 +1314,16 @@ describe('ImportData - importExtractedJSON E2E', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe('parseFinishTimeMs', () => {
+  it('分ありと秒だけの表記をミリ秒にする', () => {
+    expect(parseFinishTimeMs('1:22.4')).toBe(82400);
+    expect(parseFinishTimeMs('58.9')).toBe(58900);
+  });
+
+  it.each(['', '1:22', '1:72.0', '中止', undefined])('不正な表記 %p は undefined', time => {
+    expect(parseFinishTimeMs(time)).toBeUndefined();
   });
 });

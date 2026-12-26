@@ -57,6 +57,21 @@ describe('HorseDataExtractor', () => {
     });
   });
 
+  describe('レース条件（出馬表）', () => {
+    it('コース欄に「障」が無い障害レースも障害にする', () => {
+      const html = `<html><body>
+        <div class="cell date">2025年4月6日（日曜）3回中山8日</div>
+        <div class="type">
+          <div class="cell category">障害3歳以上</div>
+          <div class="cell course"><span class="cap">コース：</span>3,000メートル<span class="detail">（芝&rarr;ダート）</span></div>
+        </div>
+        <ul class="prize"></ul>
+      </body></html>`;
+
+      expect(new HorseDataExtractor(html).extractAll().data?.raceInfo.courseType).toBe('障害');
+    });
+  });
+
   describe('extractAll（HTMLからの抽出）', () => {
     /** JRA出馬表のマークアップを模した馬1頭ぶんの行を生成 */
     function horseRow(num: number, name: string, sexAge: string): string {
@@ -99,6 +114,8 @@ describe('HorseDataExtractor', () => {
         horseRow(1, 'テスト馬A', '牝4'),
         horseRow(2, 'テスト馬B', 'セ6'),
         horseRow(3, 'テスト馬C', '牡3'),
+        // 結果ページの騸馬の表記
+        horseRow(4, 'テスト馬D', 'せん5'),
       ];
       const extractor = new HorseDataExtractor(buildHtml(rows));
 
@@ -106,11 +123,11 @@ describe('HorseDataExtractor', () => {
 
       expect(result.success).toBe(true);
       const horses = result.data!.horses;
-      expect(horses.map(h => h.basicInfo.sex)).toEqual(['牝', '騸', '牡']);
-      expect(horses.map(h => h.basicInfo.age)).toEqual([4, 6, 3]);
-      expect(horses.map(h => h.raceInfo.assignedWeight)).toEqual([57, 57, 57]);
+      expect(horses.map(h => h.basicInfo.sex)).toEqual(['牝', '騸', '牡', '騸']);
+      expect(horses.map(h => h.basicInfo.age)).toEqual([4, 6, 3, 5]);
+      expect(horses.map(h => h.raceInfo.assignedWeight)).toEqual([57, 57, 57, 57]);
       // 8頭以下なので枠番＝馬番
-      expect(horses.map(h => h.raceInfo.frameNumber)).toEqual([1, 2, 3]);
+      expect(horses.map(h => h.raceInfo.frameNumber)).toEqual([1, 2, 3, 4]);
     });
 
     describe('欠損の表現（M4）', () => {

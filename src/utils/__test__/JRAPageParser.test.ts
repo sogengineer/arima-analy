@@ -24,6 +24,7 @@ interface HeaderFixtureOptions {
   courseDetail?: string;
   distance?: string;
   rule?: string;
+  category?: string;
 }
 
 /**
@@ -42,7 +43,8 @@ function buildHeaderHtml(options: HeaderFixtureOptions = {}): string {
     baba = '',
     courseDetail = '芝・左',
     distance = '2,000',
-    rule = ''
+    rule = '',
+    category = '3歳以上'
   } = options;
 
   return `<html><body>
@@ -54,7 +56,7 @@ function buildHeaderHtml(options: HeaderFixtureOptions = {}): string {
     </h1>
     <div class="type">
       <div class="cell class">オープン</div>
-      <div class="cell category">3歳以上</div>
+      <div class="cell category">${category}</div>
       <div class="cell rule">${rule}</div>
       <div class="cell weight">別定</div>
       ${baba}
@@ -157,6 +159,22 @@ describe('parseRaceHeader（個別条件）', () => {
     const header = parseRaceHeader(html)!;
     expect(header.grade).toBe('J.G1');
     expect(header.courseType).toBe('障害');
+  });
+
+  test.each(['芝', '芝 外内', '芝&rarr;ダート'])(
+    'コース欄（%s）に「障」が無くても、年齢条件が障害なら障害で、馬場状態は芝を採る',
+    courseDetail => {
+      const baba = BABA_TURF.replace('</div>', '<span class="cap">ダート</span><span class="txt">重</span></div>');
+      const header = parseRaceHeader(buildHeaderHtml({ baba, courseDetail, category: '障害3歳以上' }))!;
+
+      expect(header.courseType).toBe('障害');
+      expect(header.trackCondition).toBe('稍重');
+    }
+  );
+
+  test('コース詳細の文字参照を戻す', () => {
+    const header = parseRaceHeader(buildHeaderHtml({ courseDetail: '芝&rarr;ダート' }))!;
+    expect(header.courseDetail).toBe('芝→ダート');
   });
 
   test('ダートの馬場状態はクラス名ではなく見出しで引く（durt 表記対策）', () => {

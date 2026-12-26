@@ -10,6 +10,7 @@ import { CalculateScore } from './commands/CalculateScore';
 import { Predict } from './commands/Predict';
 import { Backtest } from './commands/Backtest';
 import { ImportData } from './commands/ImportData';
+import { ImportResults } from './commands/ImportResults';
 import { ExtractData } from './commands/ExtractData';
 import { RebuildStats } from './commands/RebuildStats';
 
@@ -238,6 +239,14 @@ program
   .action(async (file: string) => {
     const command = new ImportData();
     await command.importExtractedJSON(file);
+  });
+
+program
+  .command('import-results')
+  .description('保存済みのJRAレース結果ページ（HTML）をDBに取り込む')
+  .argument('<path>', 'HTMLファイル、またはHTMLが並ぶディレクトリ')
+  .action((path: string) => {
+    new ImportResults().execute(path);
   });
 
 program
