@@ -2,8 +2,10 @@ export interface HorseBasicInfo {
   name: string;
   /** 血統登録番号（JRA公式の10桁）。取得できた場合のみ */
   jraHorseId?: string;
-  age: number;
-  sex: '牡' | '牝' | '騸';
+  /** 馬齢。取得できなければ undefined（推測値を入れない） */
+  age?: number;
+  /** 性別。取得できなければ undefined（推測値を入れない） */
+  sex?: '牡' | '牝' | '騸';
   color: string;
   ownerName: string;
   breederName: string;
@@ -59,7 +61,8 @@ export interface PreviousRaceResult {
   place: string;         // 着順
   totalHorses: number;   // 出走頭数
   gateNumber: number;    // 枠番
-  popularity: number;    // 人気
+  /** 人気順位。取得できなければ undefined（0 は入れない） */
+  popularity?: number;
   jockey: string;
   weight: number;
   distance: string;      // 距離・馬場

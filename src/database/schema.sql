@@ -10,7 +10,7 @@
 CREATE TABLE IF NOT EXISTS venues (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
-    region TEXT,
+    region TEXT, -- JRA の10場だけが持つ。取り込みで足した海外・地方は NULL
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

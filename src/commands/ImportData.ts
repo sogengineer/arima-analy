@@ -121,7 +121,9 @@ export class ImportData {
       const { updated } = this.horseAggregateRepo.insertHorseWithBloodline({
         name: horse.basicInfo.name,
         jraHorseId: horse.basicInfo.jraHorseId,
-        birthYear: calculateBirthYear(horse.basicInfo.age, jsonData.raceInfo.date),
+        birthYear: horse.basicInfo.age == null
+          ? undefined
+          : calculateBirthYear(horse.basicInfo.age, jsonData.raceInfo.date),
         sex: horse.basicInfo.sex,
         sire: horse.bloodline.sire,
         mare: horse.bloodline.mare,
@@ -232,7 +234,10 @@ export class ImportData {
           jockeyName: prevRace.jockey,
           horseNumber: prevRace.gateNumber,
           assignedWeight: prevRace.weight,
-          popularity: prevRace.popularity,
+          // 古い JSON は人気の欠損が 0
+          popularity: prevRace.popularity != null && prevRace.popularity >= 1
+            ? prevRace.popularity
+            : undefined,
           horseWeight: prevRace.horseWeight
         });
 

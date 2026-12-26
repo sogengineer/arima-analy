@@ -6,6 +6,7 @@ import type { ExtractedRaceData, HorseData } from '@/types/HorseData';
 import { ImportData } from '@/commands/ImportData';
 import { parseFinishTimeMs } from '@/commands/importData/parsers';
 import { RebuildStats } from '@/commands/RebuildStats';
+import { HorseDataExtractor } from '@/utils/HorseDataExtractor';
 
 /**
  * ImportData インポートテスト
@@ -156,6 +157,26 @@ function createPreviousRace(overrides: Partial<{
     time: overrides.time ?? '2:00.0',
     trackCondition: overrides.trackCondition ?? '良',
   };
+}
+
+/** 性別・馬齢の欄を持たない出馬表を読み取る。過去走は海外（レース名にリンクが無い） */
+function extractOverseasRuns(runs: { horseName: string; raceName: string }[]): ExtractedRaceData {
+  const rows = runs.map(
+    ({ horseName, raceName }, i) => `<tr>
+      <td class="waku"></td>
+      <td class="num">${i + 1}</td>
+      <td class="horse"><div class="name"><a href="#">${horseName}</a></div></td>
+      <td class="jockey"><p class="jockey"><a href="#">合成騎手${i}</a></p></td>
+      <td class="past p1">
+        <div class="date">2025年10月5日</div>
+        <div class="rc">仏</div>
+        <div class="name">${raceName}</div>
+      </td>
+    </tr>`
+  );
+  const { data } = new HorseDataExtractor(rows.join('')).extractAll({ sortBy: 'horseNumber' });
+  if (!data) throw new Error('合成の出馬表を読み取れない');
+  return { ...data, raceInfo: createTestRaceData().raceInfo };
 }
 
 // ============================================
@@ -1265,6 +1286,44 @@ describe('ImportData - importExtractedJSON E2E', () => {
       expect(readStats()).toEqual([expected, expected]);
     }
     expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  async function importData(data: ExtractedRaceData): Promise<void> {
+    writeFileSync(E2E_JSON_PATH, JSON.stringify(data));
+    await new ImportData(E2E_DB_PATH).importExtractedJSON(E2E_JSON_PATH);
+  }
+
+  function selectAll(query: string): unknown[] {
+    const db = new Database(E2E_DB_PATH, { readonly: true });
+    try {
+      return db.prepare(query).all();
+    } finally {
+      db.close();
+    }
+  }
+
+  it('性別・馬齢の無い出馬表を取り込んでも、登録済みの生年と性別は変わらない', async () => {
+    const horse = createTestHorse({ name: '登録済み馬', age: 5, sex: '牝', sire: '', mare: '' });
+    await importData(createTestRaceData({ horses: [horse] }));
+
+    await importData(extractOverseasRuns([{ horseName: '登録済み馬', raceName: '架空大賞' }]));
+
+    expect(selectAll('SELECT birth_year, sex FROM horses')).toEqual([
+      { birth_year: 2020, sex: '牝' }
+    ]);
+  });
+
+  it('同じ日・同じ国の名前の違う海外レースは、別のレースになる', async () => {
+    await importData(
+      extractOverseasRuns([
+        { horseName: '遠征馬A', raceName: '架空大賞' },
+        { horseName: '遠征馬B', raceName: '架空記念' }
+      ])
+    );
+
+    expect(
+      selectAll("SELECT race_name FROM races WHERE race_date = '2025-10-05' ORDER BY race_name")
+    ).toEqual([{ race_name: '架空大賞' }, { race_name: '架空記念' }]);
   });
 
   it('同じJSONの再インポートで重複せず更新される', async () => {

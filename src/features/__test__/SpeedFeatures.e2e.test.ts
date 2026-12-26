@@ -86,4 +86,30 @@ describe('走破タイム評価', () => {
 
     expect(snapshot()).toEqual(before);
   });
+
+  it('海外の遅い過去走を足しても、全頭の値は変わらない', () => {
+    const before = snapshot().ratings;
+    const race = testDb.raceRepo.insertRace({
+      raceDate: '2024-03-01',
+      venue: '英',
+      raceNumber: 1,
+      raceName: '架空海外レース',
+      raceType: '芝',
+      distance: 2000
+    });
+    const entry = testDb.raceRepo.insertRaceEntry(race.id, {
+      horseName: '時計馬A',
+      sireName: '時計父',
+      mareName: '時計母0',
+      jockeyName: '時計騎手0',
+      horseNumber: 1
+    });
+    testDb.raceRepo.insertRaceResult(entry.id, {
+      finishPosition: 5,
+      finishStatus: '完走',
+      finishTimeMs: 180000
+    });
+
+    expect(snapshot().ratings).toEqual(before);
+  });
 });
