@@ -161,6 +161,44 @@ function jockeyTrainerStatsQuery(jockeyId: number, trainerId: number, beforeDate
   return query.compile();
 }
 
+/** 出走数と勝利数 */
+export interface WinRecord {
+  runs: number;
+  wins: number;
+}
+
+/** 騎手・調教師ごとの出走数と勝利数（指定日より前の着順確定分） */
+function winRecordsAsOfQuery(
+  idColumn: 'race_entries.jockey_id' | 'horses.trainer_id',
+  beforeDate: string
+) {
+  return queryBuilder
+    .selectFrom('race_entries')
+    .innerJoin('horses', 'horses.id', 'race_entries.horse_id')
+    .innerJoin('races', 'races.id', 'race_entries.race_id')
+    .innerJoin('race_results', 'race_results.entry_id', 'race_entries.id')
+    .select(eb => [
+      eb.ref(idColumn).as('id'),
+      eb.fn.countAll<number>().as('runs'),
+      eb.fn
+        .sum<number>(eb.case().when('race_results.finish_position', '=', FINISH_POSITIONS.wins).then(1).else(0).end())
+        .as('wins')
+    ])
+    .where('race_results.finish_position', 'is not', null)
+    .where('races.race_date', '<', beforeDate)
+    .groupBy(idColumn)
+    .compile();
+}
+
+/** ID → 出走数・勝利数 */
+function toWinRecordMap(rows: (WinRecord & { id: number | null })[]): Map<number, WinRecord> {
+  const map = new Map<number, WinRecord>();
+  for (const { id, runs, wins } of rows) {
+    if (id != null) map.set(id, { runs, wins });
+  }
+  return map;
+}
+
 export class JockeyQueryRepository {
   constructor(private readonly db: Database) {}
 
@@ -240,6 +278,28 @@ export class JockeyQueryRepository {
       places: stats.places,
       shows: stats.shows
     };
+  }
+
+  /**
+   * 全騎手の出走数・勝利数を as-of で取得
+   *
+   * @param beforeDate - as-of カットオフ日。この日付より前の結果のみ数える
+   * @returns 騎手ID → 成績。出走が無い騎手はキーを持たない
+   */
+  getJockeyWinRecordsAsOf(beforeDate: string): Map<number, WinRecord> {
+    const query = winRecordsAsOfQuery('race_entries.jockey_id', beforeDate);
+    return toWinRecordMap(selectRows(this.db, query));
+  }
+
+  /**
+   * 全調教師の出走数・勝利数を as-of で取得
+   *
+   * @param beforeDate - as-of カットオフ日。この日付より前の結果のみ数える
+   * @returns 調教師ID → 成績。出走が無い調教師はキーを持たない
+   */
+  getTrainerWinRecordsAsOf(beforeDate: string): Map<number, WinRecord> {
+    const query = winRecordsAsOfQuery('horses.trainer_id', beforeDate);
+    return toWinRecordMap(selectRows(this.db, query));
   }
 
   /**

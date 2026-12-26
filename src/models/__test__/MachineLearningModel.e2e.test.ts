@@ -15,7 +15,11 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { createTestDb, type TestDatabase } from '@/test/helpers/testDb';
 import { seedSyntheticRaces } from '@/test/helpers/syntheticRaces';
-import { MachineLearningModel, MIN_WALK_FORWARD_RACES } from '@/models/MachineLearningModel';
+import {
+  MachineLearningModel,
+  MIN_TRAINING_RACES,
+  MIN_WALK_FORWARD_RACES
+} from '@/models/MachineLearningModel';
 
 /** 指定フィールドの合計（加算は先頭から順に行う） */
 function sumBy<T>(items: T[], pick: (item: T) => number): number {
@@ -75,15 +79,14 @@ describe('MachineLearningModel E2E（合成データ）', () => {
 
   describe('trainModels', () => {
     it('十分なデータで学習し、収束情報を返す', async () => {
-      seedSyntheticRaces(testDb, { races: 20, horsesPerRace: 10, seed: 3 });
+      seedSyntheticRaces(testDb, { races: 60, horsesPerRace: 10, seed: 3 });
       ml = new MachineLearningModel(testDb.db);
 
       const stats = await ml.trainModels();
 
       expect(stats.trained).toBe(true);
-      expect(stats.trainingRaces).toBe(20);
+      expect(stats.trainingRaces).toBe(60);
       expect(stats.win).not.toBeNull();
-      expect(stats.show).not.toBeNull();
       expect(stats.win!.weights.every(w => Number.isFinite(w))).toBe(true);
       expect(stats.featureImportance.length).toBeGreaterThan(0);
       // 寄与度は正規化されている
@@ -104,9 +107,48 @@ describe('MachineLearningModel E2E（合成データ）', () => {
     });
   });
 
+  describe('学習の下限（勝ち馬の分かるレース数）', () => {
+    async function expectMarketOnly(): Promise<void> {
+      ml = new MachineLearningModel(testDb.db);
+      const stats = await ml.trainModels();
+      const raceId = (testDb.db.prepare('SELECT id FROM races ORDER BY race_date DESC').get() as {
+        id: number;
+      }).id;
+      const predictions = await ml.predict(raceId);
+
+      expect(stats.trained).toBe(false);
+      expect(ml.isTrained()).toBe(false);
+      expect(predictions.length).toBeGreaterThan(0);
+      expect(predictions.every(p => p.mlWinProbability === null)).toBe(true);
+      expect(predictions.every(p => p.winProbability === p.marketImpliedProb)).toBe(true);
+    }
+
+    it('下限に1レース足りなければ未学習で、市場の確率を返す', async () => {
+      seedSyntheticRaces(testDb, { races: MIN_TRAINING_RACES - 1, horsesPerRace: 8, seed: 17 });
+
+      await expectMarketOnly();
+    });
+
+    it('出走行が多くても、勝ち馬のいるレースが下限未満なら未学習', async () => {
+      const { raceIds } = seedSyntheticRaces(testDb, {
+        races: MIN_TRAINING_RACES + 10,
+        horsesPerRace: 8,
+        seed: 18
+      });
+      // 先頭11レースの1着を2着にして、勝ち馬のいないレースにする
+      const demote = testDb.db.prepare(
+        `UPDATE race_results SET finish_position = 2 WHERE finish_position = 1
+           AND entry_id IN (SELECT id FROM race_entries WHERE race_id = ?)`
+      );
+      for (const id of raceIds.slice(0, 11)) demote.run(id);
+
+      await expectMarketOnly();
+    });
+  });
+
   describe('predict', () => {
     it('単勝確率の合計が1、複勝確率の合計が3になる', async () => {
-      seedSyntheticRaces(testDb, { races: 20, horsesPerRace: 10, seed: 5 });
+      seedSyntheticRaces(testDb, { races: 60, horsesPerRace: 10, seed: 5 });
       ml = new MachineLearningModel(testDb.db);
       await ml.trainModels();
 
@@ -122,7 +164,7 @@ describe('MachineLearningModel E2E（合成データ）', () => {
     });
 
     it('単勝確率の降順で並ぶ', async () => {
-      seedSyntheticRaces(testDb, { races: 20, horsesPerRace: 10, seed: 6 });
+      seedSyntheticRaces(testDb, { races: 60, horsesPerRace: 10, seed: 6 });
       ml = new MachineLearningModel(testDb.db);
       await ml.trainModels();
 
@@ -154,7 +196,7 @@ describe('MachineLearningModel E2E（合成データ）', () => {
     });
 
     it('自動学習時は予測対象レース自身を学習から除外する（自己学習の防止）', async () => {
-      seedSyntheticRaces(testDb, { races: 20, horsesPerRace: 10, seed: 16 });
+      seedSyntheticRaces(testDb, { races: 61, horsesPerRace: 10, seed: 16 });
       ml = new MachineLearningModel(testDb.db);
 
       const raceId = (testDb.db.prepare('SELECT id FROM races ORDER BY race_date DESC').get() as {
@@ -164,11 +206,12 @@ describe('MachineLearningModel E2E（合成データ）', () => {
       // trainModels を呼ばずに predict → 内部で除外つき学習が走る
       await ml.predict(raceId);
 
-      expect(ml.getModelStats()!.trainingRaces).toBe(19);
+      expect(ml.getModelStats()!.trainingRaces).toBe(60);
+      expect(ml.isTrained()).toBe(true);
     });
 
     it('ルールベース10要素は予測結果に説明として同梱される', async () => {
-      seedSyntheticRaces(testDb, { races: 20, horsesPerRace: 8, seed: 8 });
+      seedSyntheticRaces(testDb, { races: 60, horsesPerRace: 8, seed: 8 });
       ml = new MachineLearningModel(testDb.db);
       await ml.trainModels();
 
@@ -301,10 +344,10 @@ describe('MachineLearningModel E2E（合成データ）', () => {
       const result = ml.walkForwardValidate({ blocks: 5, minTrainRaces: 0 });
       const gate = result.gate;
 
-      expect(gate.beatsMarketLogLoss).toBe(gate.mlLogLoss < gate.marketLogLoss);
+      expect(gate.beatsMarketLogLoss).toBe(gate.finalLogLoss < gate.marketLogLoss);
       // ゲート②は市場のみモデル基準（top-1 以上 または Brier 以下）
       expect(gate.beatsMarketRanking).toBe(
-        gate.mlTop1 >= gate.marketTop1 || gate.mlBrier <= gate.marketBrier
+        gate.finalTop1 >= gate.marketTop1 || gate.finalBrier <= gate.marketBrier
       );
       expect(gate.passed).toBe(gate.beatsMarketLogLoss && gate.beatsMarketRanking);
       // ルールベース top-1 は参考表示として残るが判定には使わない

@@ -54,7 +54,7 @@ export interface TrainingData {
   races: TrainingRace[];
 }
 
-/** 学習済みロジスティック回帰モデル */
+/** 学習済みの線形モデル（条件付きロジット） */
 export interface LogisticModel {
   /** 標準化空間での係数 */
   weights: number[];
@@ -75,8 +75,6 @@ export interface LogisticModel {
 export interface TrainOptions {
   /** L2正則化係数 */
   l2?: number;
-  /** 学習率 */
-  learningRate?: number;
   /** 最大反復回数 */
   maxIterations?: number;
   /** 収束判定の損失変化量 */
@@ -178,7 +176,7 @@ export interface WalkForwardOptions {
 
 /** walk-forward 検証の結果 */
 export interface WalkForwardResult {
-  /** 全テストブロックを合算した指標 */
+  /** 全テストブロックを合算した指標（最終確率） */
   overall: EvaluationMetrics;
   /**
    * 市場特徴量のみで学習した同型モデルのベースライン（**採用ゲート①の基準**）
@@ -194,7 +192,7 @@ export interface WalkForwardResult {
    *
    * @remarks
    * 全馬にオッズが揃うレースでは市場オッズ、揃わなければ人気別勝率の**固定テーブル**。
-   * ML は同じ情報を特徴量に持つため、これを上回るのはほぼ自明。採用判定には使わない。
+   * 最終確率はこの確率を混ぜて作るので、差だけではMLの効果を測れない。採用判定には使わない。
    */
   marketBaseline: EvaluationMetrics;
   /** 市場ベースラインの算出元の内訳（テスト対象レース） */
@@ -203,10 +201,12 @@ export interface WalkForwardResult {
    * 小モデル（市場系 + 少数の強い特徴）のベースライン
    *
    * @remarks
-   * 本体と同じ walk-forward・同じ λ 選択手続きで、`SMALL_MODEL_FEATURE_NAMES`
-   * の10本だけを使って学習した同型モデル。少データで34次元が過剰かどうかを見る。
+   * MLと同じ walk-forward・同じ λ 選択手続きで、`SMALL_MODEL_FEATURE_NAMES`
+   * の10本だけを使って学習した同型モデル。少データで全特徴量が過剰かどうかを見る。
    */
   smallModelBaseline: EvaluationMetrics;
+  /** ML評価（人気を使わないML）だけの成績。採用判定には使わない */
+  mlOnly: EvaluationMetrics;
   /** ルールベース（10要素）のベースライン */
   ruleBaseline: EvaluationMetrics;
   blocks: WalkForwardBlock[];
@@ -214,7 +214,7 @@ export interface WalkForwardResult {
   skippedBlocks: SkippedBlock[];
   /** 実際に適用した最小学習レース数 */
   minTrainRaces: number;
-  /** 単勝確率の較正テーブル */
+  /** 単勝確率（最終確率）の較正テーブル */
   calibration: CalibrationBin[];
   /** 採用ゲートの判定 */
   gate: AdoptionGate;
@@ -235,17 +235,17 @@ export interface AdoptionGate {
    * （9.9%）のため機能していなかったので、基準を市場側へ移した。
    */
   beatsMarketRanking: boolean;
-  /** 両方を満たしたか（ML を主軸にしてよいか） */
+  /** 両方を満たしたか（最終確率が人気だけの予測より良いか） */
   passed: boolean;
-  mlLogLoss: number;
+  finalLogLoss: number;
   /** 市場特徴量のみで学習した同型モデルの log loss（ゲート①の基準値） */
   marketLogLoss: number;
   /** 人気別勝率テーブルの log loss（参考値。判定には使わない） */
   popularityTableLogLoss: number;
-  mlTop1: number;
+  finalTop1: number;
   /** 市場のみモデルの top-1（ゲート②の基準値） */
   marketTop1: number;
-  mlBrier: number;
+  finalBrier: number;
   /** 市場のみモデルの Brier（ゲート②の基準値） */
   marketBrier: number;
   /** ルールベースの top-1（**参考表示のみ**。判定には使わない） */
@@ -257,8 +257,10 @@ export interface PredictionResult {
   horseId: number;
   horseName: string;
   horseNumber?: number;
-  /** 単勝確率（レース内 softmax、全馬合計1） */
+  /** 最終の単勝確率（全馬合計1） */
   winProbability: number;
+  /** 人気を使わないMLの単勝確率。未学習なら null */
+  mlWinProbability: number | null;
   /** 複勝（3着以内）確率 */
   showProbability: number;
   /** 市場の暗黙勝率（控除率補正済み） */
@@ -275,8 +277,10 @@ export interface ModelStats {
   trained: boolean;
   trainingRaces: number;
   trainingRunners: number;
+  /** MLに使った L2 強度（未学習なら null） */
+  lambda: number | null;
+  /** 単勝モデル */
   win: LogisticModel | null;
-  show: LogisticModel | null;
   featureImportance: { name: string; value: number }[];
   /** 学習データ内での参考指標（in-sample。汎化性能ではない） */
   inSample: EvaluationMetrics | null;

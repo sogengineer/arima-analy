@@ -21,17 +21,20 @@
 
 import type { LogisticModel, TrainingRace, TrainOptions } from './MachineLearningTypes';
 import { clampProbability, softmax, splitRacesIntoDateBlocks } from './MachineLearningMath';
-import { linearScore, trainL2Logistic } from './LogisticRegression';
+import { ML_BASIS, type ModelBasis } from './ModelBasis';
+import { fitWinModel, winUtilities } from './RaceModel';
 import { MIN_TRAINING_SAMPLES } from './MachineLearningConstants';
 
-/** λ の既定候補（対数スケール） */
-export const DEFAULT_L2_CANDIDATES: readonly number[] = [0.01, 0.1, 1, 10, 100];
+/**
+ * λ の既定候補（対数スケール）
+ *
+ * @remarks
+ * 市場を基準にする比較モデルは強い側、人気を使わないMLは弱い側が選ばれるので両方を含む。
+ */
+export const DEFAULT_L2_CANDIDATES: readonly number[] = [10, 30, 100, 300, 1000, 3000, 10000];
 
 /** 内側分割のブロック数 */
 export const DEFAULT_INNER_BLOCKS = 3;
-
-/** ベクトルの変換（市場のみモデル・小モデルのマスク用） */
-export type FeatureMask = (vector: number[]) => number[];
 
 export interface TuneOptions {
   /** 試す λ の候補（既定 {@link DEFAULT_L2_CANDIDATES}） */
@@ -40,8 +43,8 @@ export interface TuneOptions {
   innerBlocks?: number;
   /** λ 以外の学習オプション */
   train?: TrainOptions;
-  /** 特徴量マスク（省略時は素通し） */
-  mask?: FeatureMask;
+  /** 使う特徴量と基準の勝率（既定 {@link ML_BASIS}） */
+  basis?: ModelBasis;
 }
 
 /** λ ごとの内側検証スコア */
@@ -107,22 +110,12 @@ interface RaceLogits {
 }
 
 /** 学習済みモデルでレース列の効用を並べる（勝ち馬が居ないレースは捨てる） */
-function collectLogits(
-  races: TrainingRace[],
-  from: number,
-  to: number,
-  model: LogisticModel,
-  mask: FeatureMask
-): RaceLogits[] {
+function collectLogits(races: TrainingRace[], basis: ModelBasis, model: LogisticModel): RaceLogits[] {
   const out: RaceLogits[] = [];
-  for (let i = from; i < to; i++) {
-    const samples = races[i].samples;
-    const winnerIndex = samples.findIndex(s => s.winLabel === 1);
+  for (const race of races) {
+    const winnerIndex = race.samples.findIndex(s => s.winLabel === 1);
     if (winnerIndex < 0) continue;
-    out.push({
-      logits: samples.map(s => linearScore(model, mask(s.vector))),
-      winnerIndex
-    });
+    out.push({ logits: winUtilities(race.samples, basis, model), winnerIndex });
   }
   return out;
 }
@@ -136,29 +129,6 @@ function winnerLogLoss(races: RaceLogits[]): number {
     total += -Math.log(clampProbability(probs[race.winnerIndex]));
   }
   return total / races.length;
-}
-
-/** win モデルの学習対象（レース区間と特徴量の扱い方） */
-interface WinModelFit {
-  /** 学習に使うレース区間 [from, to) */
-  range: { from: number; to: number };
-  lambda: number;
-  mask: FeatureMask;
-  train: TrainOptions;
-}
-
-/** 指定 λ で win モデルを学習する */
-function trainWinModel(races: TrainingRace[], fit: WinModelFit): LogisticModel {
-  const { range, lambda, mask, train } = fit;
-  const samples: { vector: number[]; winLabel: number }[] = [];
-  for (let i = range.from; i < range.to; i++) {
-    for (const s of races[i].samples) samples.push({ vector: mask(s.vector), winLabel: s.winLabel });
-  }
-  return trainL2Logistic(
-    samples.map(s => s.vector),
-    samples.map(s => s.winLabel),
-    { ...train, l2: lambda }
-  );
 }
 
 /**
@@ -176,7 +146,7 @@ export function tuneOnTrainWindow(
   options: TuneOptions = {}
 ): TuningResult {
   const candidates = options.candidates ?? DEFAULT_L2_CANDIDATES;
-  const mask: FeatureMask = options.mask ?? (v => v);
+  const basis = options.basis ?? ML_BASIS;
   const train = options.train ?? {};
   const folds = buildInnerFolds(trainRaces, options.innerBlocks ?? DEFAULT_INNER_BLOCKS);
 
@@ -193,13 +163,12 @@ export function tuneOnTrainWindow(
   for (const lambda of candidates) {
     const collected: RaceLogits[] = [];
     for (const fold of folds) {
-      const model = trainWinModel(trainRaces, {
-        range: { from: 0, to: fold.validStart },
-        lambda,
-        mask,
-        train
+      const model = fitWinModel(trainRaces.slice(0, fold.validStart), basis, {
+        ...train,
+        l2: lambda
       });
-      collected.push(...collectLogits(trainRaces, fold.validStart, fold.validEnd, model, mask));
+      const validation = trainRaces.slice(fold.validStart, fold.validEnd);
+      collected.push(...collectLogits(validation, basis, model));
     }
     const logLoss = winnerLogLoss(collected);
     scores.push({ lambda, logLoss: Number.isFinite(logLoss) ? logLoss : null });

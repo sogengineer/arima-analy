@@ -286,7 +286,7 @@ describe('HorseQueryRepository の as-of カット', () => {
       }
     ).race_date;
 
-    const prev = repo.getPreviousRacesAsOf([horseId], targetDate).get(horseId);
+    const prev = repo.getRecentRacesAsOf([horseId], targetDate, 1).get(horseId)?.[0];
     expect(prev).toBeDefined();
     expect(prev!.race_date < targetDate).toBe(true);
 

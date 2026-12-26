@@ -7,13 +7,14 @@ import { AnalyzePerformance } from './commands/AnalyzePerformance';
 import { AnalyzeTrack } from './commands/AnalyzeTrack';
 import { AnalyzeCourse } from './commands/AnalyzeCourse';
 import { CalculateScore } from './commands/CalculateScore';
-import { Predict } from './commands/Predict';
+import { Predict, lacksMarket, NO_MARKET_NOTICE } from './commands/Predict';
 import { Backtest } from './commands/Backtest';
 import { ImportData } from './commands/ImportData';
 import { ImportResults } from './commands/ImportResults';
 import { FetchResults } from './commands/FetchResults';
 import { ExtractData } from './commands/ExtractData';
 import { RebuildStats } from './commands/RebuildStats';
+import type { PredictionResult } from './models/MachineLearningModel';
 
 /**
  * 順位に対応するメダル表記を返す（4位以降は空白）
@@ -23,6 +24,43 @@ function rankMedal(rank: number): string {
   if (rank === 2) return '🥈';
   if (rank === 3) return '🥉';
   return '  ';
+}
+
+/** `ml --race` の予測表と注記 */
+function printMlPredictions(predictions: PredictionResult[], trained: boolean): void {
+  const noMarket = lacksMarket(predictions);
+  if (!trained) {
+    console.log('⚠️  モデル未学習のため、市場オッズの暗黙確率をそのまま表示します\n');
+  } else if (noMarket) {
+    console.log(`ℹ️  ${NO_MARKET_NOTICE}\n`);
+  }
+
+  console.log('馬番 馬名              単勝    複勝    ML評価  市場    ルール');
+  console.log('-'.repeat(70));
+
+  predictions.forEach((p, i) => {
+    const medal = rankMedal(i + 1);
+    const num = p.horseNumber?.toString().padStart(2) || '--';
+    const name = p.horseName.padEnd(14);
+    const win = (p.winProbability * 100).toFixed(1).padStart(5);
+    const show = (p.showProbability * 100).toFixed(1).padStart(5);
+    const ml =
+      p.mlWinProbability === null
+        ? '-'.padStart(6)
+        : `${(p.mlWinProbability * 100).toFixed(1).padStart(5)}%`;
+    const market = noMarket
+      ? '-'.padStart(6)
+      : `${(p.marketImpliedProb * 100).toFixed(1).padStart(5)}%`;
+    const rule = p.ruleTotalScore.toFixed(0).padStart(4);
+
+    console.log(`${medal}${num} ${name} ${win}%  ${show}%  ${ml}  ${market}  ${rule}点`);
+  });
+
+  console.log('\n※ 単勝はレース内合計100%、複勝は合計300%（3着以内が3頭）');
+  if (trained && !noMarket) {
+    console.log('※ 最終確率は、人気を使わないMLと市場確率を半々に混ぜたもの');
+  }
+  console.log('※ 確率の精度は `arima ml --validate` の採用ゲートで確認すること');
 }
 
 const program = new Command();
@@ -102,7 +140,7 @@ program
 
 program
   .command('ml')
-  .description('機械学習予測（L2ロジスティック回帰 + レース内softmax）')
+  .description('機械学習予測（人気を使わないMLと市場確率を半々に混ぜる）')
   .option('-r, --race <id>', '対象レースID')
   .option('-t, --train', 'モデルを訓練のみ実行')
   .option('-c, --cross-check', 'スコアリング結果とクロスチェック')
@@ -142,7 +180,8 @@ program
 
       if (options.train) {
         await ml.trainModels();
-        console.log('✅ モデル訓練完了');
+        // データ不足のときは trainModels が理由を表示して未学習のまま返る
+        if (ml.isTrained()) console.log('✅ モデル訓練完了');
         return;
       }
 
@@ -170,29 +209,7 @@ program
         return;
       }
 
-      if (!ml.isTrained()) {
-        console.log('⚠️  モデル未学習のため、市場オッズの暗黙確率をそのまま表示します\n');
-      }
-
-      console.log('馬番 馬名              単勝    複勝    市場    ルール');
-      console.log('-'.repeat(62));
-
-      predictions.forEach((p, i) => {
-        const medal = rankMedal(i + 1);
-        const num = p.horseNumber?.toString().padStart(2) || '--';
-        const name = p.horseName.padEnd(14);
-        const win = (p.winProbability * 100).toFixed(1).padStart(5);
-        const show = (p.showProbability * 100).toFixed(1).padStart(5);
-        const market = (p.marketImpliedProb * 100).toFixed(1).padStart(5);
-        const rule = p.ruleTotalScore.toFixed(0).padStart(4);
-
-        console.log(`${medal}${num} ${name} ${win}%  ${show}%  ${market}%  ${rule}点`);
-      });
-
-      console.log('\n※ 単勝はレース内合計100%、複勝は合計300%（3着以内が3頭）に較正済み');
-      console.log('※ 予測時点は「発売締切直前」（人気・オッズを特徴量に使うため）。');
-      console.log('   ML と市場の差は独立な評価差ではなく、モデルが推定した市場の誤差');
-      console.log('※ ML を主軸にしてよいかは `arima ml --validate` の採用ゲートで確認すること');
+      printMlPredictions(predictions, ml.isTrained());
 
       // クロスチェック（保存済みスコアリング結果とML予測を比較）
       if (options.crossCheck) {

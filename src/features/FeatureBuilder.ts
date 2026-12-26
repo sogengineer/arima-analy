@@ -5,13 +5,13 @@
  * レース単位で、出走各馬の特徴量を「as-of（レース開催日より前のデータのみ）」で組み立てる。
  *
  * 設計方針:
- * 1. **生特徴量が一次**: 市場（オッズ・人気）、馬体重・斤量、通算成績、前走情報。
+ * 1. **生特徴量が一次**: 市場（オッズ・人気）、馬体重・斤量、通算成績、前走・近走情報、騎手・調教師の勝率、馬齢。
  * 2. **ルールベース10要素は二次の派生特徴**: `ruleScores` として同梱し、
  *    説明・ベースライン・特徴量の3役で使い続ける（廃止しない）。
  * 3. **レース内相対化**: 競馬の勝敗は絶対値ではなく同一レース内の相対評価で決まるため、
  *    z-score / 順位を明示的に特徴量に入れる。
  * 4. **リーク遮断**: 集計テーブル（horse_course_stats 等）は使わず、
- *    `HorseQueryRepository` の as-of 集計のみを使う。
+ *    参照系リポジトリの as-of 集計のみを使う。
  *    当該レースの結果（着順・確定オッズ）は一切参照しない。
  * 5. **市場系は人気順位が主軸**: JRAの過去レース結果ページには全馬の事前単勝オッズが無い。
  *    単勝オッズは「同一レースの全出走馬に揃っている場合のみ」使い、
@@ -19,19 +19,13 @@
  *    （部分的な存在自体が「勝ち馬かどうか」の情報になるのを防ぐ）。
  *    人気順位は全馬ぶん取得できるため、こちらを主軸に据える。
  *
- * ## 予測時点の定義（重要）
- *
- * この特徴量セットの **予測時点は「発売締切直前」** である。
+ * ## 市場系特徴量の扱い（重要）
  *
  * - 人気順位（`popularity`）・単勝オッズは締切時点で確定する **事前情報** であり、
  *   レース結果には依存しない。したがって「当日以降の情報の混入」という意味での
  *   look-ahead リークでは **ない**。
- * - ただしこれは「締切より前（前日など）には予測できない」ことを意味する。
- *   締切前に予測したい用途にはこのモデルはそのまま使えない
- *   （市場系特徴量を落とした別モデルが必要）。
- * - 市場情報を特徴量に入れている以上、モデル確率と市場暗黙確率の差
- *   （`Predict` の「妙味」）は **市場との独立な差ではなく「市場の誤差」の予測** である。
- *   市場を情報源として取り込んだうえで、その偏りを補正した結果に過ぎない。
+ * - 予測の主役は人気を使わないML（`ML_FEATURE_NAMES`）で、市場確率とは
+ *   `models/FinalProbability` で混ぜる。人気もオッズも無いレースは ML だけで出す。
  *
  * @example
  * ```typescript
@@ -50,12 +44,16 @@ import {
   RaceQueryRepository,
   type EntryWithDetailsRow
 } from '@/repositories/queries/RaceQueryRepository';
+import { JockeyQueryRepository } from '@/repositories/queries/JockeyQueryRepository';
+import { FinishTimeQueryRepository } from '@/repositories/queries/FinishTimeQueryRepository';
+import { estimateHorseSpeeds, speedWindowStart } from './horseSpeed';
 import {
   ASSIGNED_WEIGHT_BASE,
   HORSE_WEIGHT_BASE,
+  RECENT_RUNS_LIMIT,
   type RaceFeatureSet
 } from './featureSpec';
-import { mean, stdDev, zScores, normalizedRanks } from './featureMath';
+import { mean, stdDev, zScores, normalizedRanks, raceHorseAges } from './featureMath';
 import {
   hasCompleteOdds,
   raceMarketProbabilities,
@@ -80,6 +78,8 @@ export {
   MARKET_FEATURE_INDICES,
   SMALL_MODEL_FEATURE_NAMES,
   SMALL_MODEL_FEATURE_INDICES,
+  ML_FEATURE_NAMES,
+  ML_FEATURE_INDICES,
   FEATURE_DIMENSION,
   toVector,
   type MLFeatures,
@@ -87,15 +87,31 @@ export {
   type RaceFeatureSet
 } from './featureSpec';
 
+type FormContext = Pick<
+  RaceFeatureContext,
+  'recentMap' | 'jockeyRecords' | 'trainerRecords' | 'ages' | 'speedMap'
+>;
+
+/** 出走馬に依らず基準日だけで決まる集計 */
+type AsOfAggregates = Pick<FormContext, 'jockeyRecords' | 'trainerRecords' | 'speedMap'> & {
+  asOf: string;
+};
+
 export class FeatureBuilder {
   private readonly orchestrator: ScoringOrchestrator;
   private readonly horseRepo: HorseQueryRepository;
   private readonly raceRepo: RaceQueryRepository;
+  private readonly jockeyRepo: JockeyQueryRepository;
+  private readonly finishTimeRepo: FinishTimeQueryRepository;
+  /** 直近の基準日の全体集計（同じ日のレースで使い回す） */
+  private asOfCache: AsOfAggregates | null = null;
 
   constructor(db: Database) {
     this.orchestrator = new ScoringOrchestrator(db);
     this.horseRepo = new HorseQueryRepository(db);
     this.raceRepo = new RaceQueryRepository(db);
+    this.jockeyRepo = new JockeyQueryRepository(db);
+    this.finishTimeRepo = new FinishTimeQueryRepository(db);
   }
 
   /**
@@ -113,7 +129,10 @@ export class FeatureBuilder {
     if (entries.length === 0) return null;
 
     const cutoff = asOf ?? race.race_date;
-    const context = this.buildRaceContext(raceId, entries, race.total_horses ?? undefined, cutoff);
+    const context: RaceFeatureContext = {
+      ...this.buildRaceContext(raceId, entries, race.total_horses ?? undefined, cutoff),
+      ...this.buildFormContext(entries, race.race_date, cutoff)
+    };
 
     return {
       raceId,
@@ -139,9 +158,7 @@ export class FeatureBuilder {
     entries: EntryWithDetailsRow[],
     totalHorses: number | undefined,
     cutoff: string
-  ): RaceFeatureContext {
-    const horseIds = entries.map(e => e.horse_id);
-
+  ): Omit<RaceFeatureContext, keyof FormContext> {
     // ルールベース10要素（同じ as-of で計算）
     const ruleResults = this.orchestrator.calculateScoresForRace(raceId, cutoff);
     const ruleMap = new Map(ruleResults.map(r => [r.horseId, r.scores]));
@@ -173,8 +190,6 @@ export class FeatureBuilder {
 
     return {
       ruleMap,
-      // 前走（as-of）
-      prevMap: this.horseRepo.getPreviousRacesAsOf(horseIds, cutoff),
       // 払戻用の確定オッズ（特徴量には使わない）
       payoutOddsMap: this.getPayoutOdds(raceId),
       oddsList,
@@ -193,6 +208,52 @@ export class FeatureBuilder {
       fieldSizeLog: Math.log(Math.max(2, fieldSize)),
       cutoffTime: new Date(cutoff).getTime()
     };
+  }
+
+  /** 近走・騎手・調教師・走破タイム評価（as-of）と馬齢 */
+  private buildFormContext(
+    entries: EntryWithDetailsRow[],
+    raceDate: string,
+    cutoff: string
+  ): FormContext {
+    const horseIds = entries.map(e => e.horse_id);
+    const { jockeyRecords, trainerRecords, speedMap } = this.getAsOfAggregates(cutoff);
+    return {
+      recentMap: this.horseRepo.getRecentRacesAsOf(horseIds, cutoff, RECENT_RUNS_LIMIT),
+      jockeyRecords,
+      trainerRecords,
+      ages: raceHorseAges(raceDate, entries.map(e => e.birth_year)),
+      speedMap
+    };
+  }
+
+  private getAsOfAggregates(cutoff: string): AsOfAggregates {
+    if (this.asOfCache?.asOf === cutoff) return this.asOfCache;
+
+    this.asOfCache = {
+      asOf: cutoff,
+      jockeyRecords: this.jockeyRepo.getJockeyWinRecordsAsOf(cutoff),
+      trainerRecords: this.jockeyRepo.getTrainerWinRecordsAsOf(cutoff),
+      speedMap: this.estimateSpeedsAsOf(cutoff)
+    };
+    return this.asOfCache;
+  }
+
+  /** 基準日より前の走破タイムから推定した馬の速さ */
+  private estimateSpeedsAsOf(cutoff: string): Map<number, number> {
+    const rows = this.finishTimeRepo.getFinishTimesAsOf(cutoff, speedWindowStart(cutoff));
+    return estimateHorseSpeeds(
+      rows.map(row => ({
+        raceId: row.race_id,
+        raceDate: row.race_date,
+        venueId: row.venue_id,
+        raceType: row.race_type,
+        distance: row.distance,
+        horseId: row.horse_id,
+        finishPosition: row.finish_position,
+        finishTimeMs: row.finish_time_ms
+      }))
+    );
   }
 
   /**

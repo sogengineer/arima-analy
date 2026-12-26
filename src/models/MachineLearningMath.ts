@@ -2,10 +2,14 @@
  * 機械学習モデルの数値計算（純粋関数）
  *
  * @remarks
- * 学習そのものは `LogisticRegression`、評価は `RaceEvaluation` にある。
+ * 学習そのものは `ConditionalLogit`、評価は `RaceEvaluation` にある。
  */
 
-import { MARKET_FEATURE_INDICES, SMALL_MODEL_FEATURE_INDICES } from '@/features/FeatureBuilder';
+import {
+  MARKET_FEATURE_INDICES,
+  ML_FEATURE_INDICES,
+  SMALL_MODEL_FEATURE_INDICES
+} from '@/features/FeatureBuilder';
 import type { CalibrationBin } from './MachineLearningTypes';
 
 /** 配列の総和（加算は先頭から順に行う） */
@@ -28,11 +32,6 @@ export function sumAt(values: number[], indices: number[]): number {
   let total = 0;
   for (const i of indices) total += values[i];
   return total;
-}
-
-/** シグモイド関数（オーバーフロー保護つき） */
-export function sigmoid(x: number): number {
-  return 1 / (1 + Math.exp(-Math.max(-500, Math.min(500, x))));
 }
 
 /** 確率を [eps, 1-eps] にクリップ */
@@ -305,11 +304,16 @@ export function maskToMarketFeatures(vector: number[]): number[] {
  * 小モデル（市場系 + 少数の強い特徴）の特徴量だけを残したベクトルを返す
  *
  * @remarks
- * 少データで34次元が過剰かどうかを同じ walk-forward 手続きで比較するための
+ * 少データで全特徴量が過剰かどうかを同じ walk-forward 手続きで比較するための
  * 並走モデル用（`SMALL_MODEL_FEATURE_NAMES` に理由を記載）。
  */
 export function maskToSmallModelFeatures(vector: number[]): number[] {
   return maskToIndices(vector, SMALL_MODEL_FEATURE_INDICES);
+}
+
+/** 人気を使わないMLの特徴量だけを残したベクトルを返す */
+export function maskToMlFeatures(vector: number[]): number[] {
+  return maskToIndices(vector, ML_FEATURE_INDICES);
 }
 
 /** 指定インデックス以外をゼロ埋めする（次元数は変えない） */
