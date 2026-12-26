@@ -116,45 +116,38 @@ sequenceDiagram
     participant User as ユーザー
     participant CLI as CLI
     participant ML as MachineLearningModel
-    participant Orch as ScoringOrchestrator
-    participant RF as RandomForest
-    participant LR as LogisticRegression
+    participant FB as FeatureBuilder
+    participant Model as RaceModel
+    participant Final as FinalProbability
     participant DB as SQLite DB
 
     User->>CLI: arima ml --race <raceId>
-    CLI->>ML: new MachineLearningModel()
     CLI->>ML: predict(raceId)
 
     alt 未訓練
-        ML->>ML: trainModels()
-        ML->>DB: getRacesWithResults() / getRaceResults()
-        DB-->>ML: 過去レース結果
-
-        loop 各結果
-            ML->>Orch: extractFeaturesForRace(horseId, raceId)
-            Note over Orch: スコアリングと同じ<br/>10要素を特徴量として使用
-            Orch-->>ML: MLFeatures (10要素)
+        ML->>DB: 結果のあるレースを取得
+        loop 各レース
+            ML->>FB: buildForRace(raceId, レース当日)
+            FB->>DB: 当日より前のデータだけを集計
+            FB-->>ML: 特徴量
         end
-
-        ML->>LR: train(features, labels)
-        ML->>RF: train(features, labels)
+        ML->>ML: 正則化の強さ λ を学習データの内側で選ぶ
+        ML->>Model: 人気を使わないMLを学習
     end
 
-    ML->>DB: getRaceEntries(raceId)
-    DB-->>ML: 出走馬一覧
-
-    loop 各出走馬
-        ML->>Orch: extractFeaturesForRace()
-        Orch-->>ML: features[]
-        ML->>LR: predict(features)
-        LR-->>ML: logisticProb
-        ML->>RF: predict(features)
-        RF-->>ML: rfProb
-        ML->>ML: ensemble (0.3*LR + 0.7*RF)
-    end
-
-    ML-->>User: PredictionResult[] (確率順)
+    ML->>FB: buildForRace(対象レース)
+    FB-->>ML: 特徴量と市場の確率
+    ML->>Model: ML評価を計算
+    Model-->>ML: ML評価
+    ML->>Final: ML評価と市場の確率を半々に混ぜる
+    Final-->>ML: 最終の単勝確率
+    ML->>ML: 単勝確率から複勝確率を計算
+    ML-->>User: PredictionResult[]（最終の単勝確率の順）
 ```
+
+学習できるレースが足りないときは、市場の確率をそのまま返す。
+人気もオッズも無いレースは混ぜずに、ML評価を最終確率にする。
+方式の詳細は [MODELS.md](MODELS.md) を参照。
 
 ---
 
@@ -284,7 +277,7 @@ flowchart TB
     end
 
     features --> scoring["スコアリング<br/>・重み付け合計<br/>・SCORE_WEIGHTS参照"]
-    features --> ml["ML予測<br/>・RF (70%)<br/>・LR (30%)<br/>・アンサンブル"]
+    features --> ml["ML予測<br/>・人気を使わないML<br/>・市場と半々に混合"]
 
     scoring --> scoreResult["総合スコア<br/>(0-100点)"]
     ml --> mlResult["複勝確率<br/>(0-100%)"]
@@ -409,7 +402,7 @@ src/
 │       └── ScoreAggregateRepository.ts
 │
 ├── models/                      # 機械学習モデル
-│   └── MachineLearningModel.ts # RF + LR アンサンブル
+│   └── MachineLearningModel.ts # 学習・予測・検証の入口
 │
 ├── constants/                   # 定数
 │   ├── ScoringConstants.ts     # 重み配分 (唯一の定義箇所)
@@ -425,6 +418,8 @@ src/
 │
 ├── utils/                       # ユーティリティ
 │   ├── JRAFetcher.ts           # JRA HTML取得
+│   ├── JRAResultPageParser.ts  # レース結果ページの解析
+│   ├── PoliteSession.ts        # JRAに迷惑をかけない間隔・上限・時間帯の決まり
 │   └── HorseDataExtractor.ts   # データ抽出
 │
 ├── types/                       # 型定義
