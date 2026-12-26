@@ -20,6 +20,8 @@ export interface RaceFixture {
   name?: string;
   /** 単勝の払戻 [馬番, 円] */
   payouts?: [number, string][];
+  /** 複勝の払戻 [馬番, 円] */
+  placePayouts?: [number, string][];
   lapColumn?: string;
   /** 年齢条件の欄 */
   category?: string;
@@ -52,10 +54,15 @@ function buildRow(runner: RunnerFixture): string {
   </tr>`;
 }
 
+function buildPayouts(betType: string, payouts: [number, string][] = []): string[] {
+  return payouts.map(([num, yen]) => `<div aria-label="${betType}、${num}番、${yen}円"></div>`);
+}
+
 function buildRace(race: RaceFixture, date: string): string {
-  const payouts = (race.payouts ?? [])
-    .map(([num, yen]) => `<div aria-label="単勝、${num}番、${yen}円"></div>`)
-    .join('');
+  const payouts = [
+    ...buildPayouts('単勝', race.payouts),
+    ...buildPayouts('複勝', race.placePayouts)
+  ].join('');
   return `<div class="race_result_unit" id="race_result_${race.number}R">
     <div class="cell date">${date} 3回中山8日</div>
     <div class="cell baba"><span class="cap">ダート</span><span class="txt">良</span></div>

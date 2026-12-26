@@ -130,3 +130,23 @@ describe('parseResultPage', () => {
     expect(parseResultPage('<html><body>出馬表</body></html>')).toEqual({ races: [], skipped: [] });
   });
 });
+
+describe('parseResultPage の複勝の払戻', () => {
+  const runners: RunnerFixture[] = [1, 2, 3, 4].map(number => ({ number, place: String(5 - number) }));
+
+  test('払戻のある馬番にだけ入る', () => {
+    const page = parseResultPage(buildResultPage([
+      { number: 1, runners, payouts: [[4, '380']], placePayouts: [[4, '120'], [3, '1,750'], [2, '3010']] }
+    ]));
+    const odds = page.races[0].runners.map(r => [r.entry.horseNumber, r.result.finalPlaceOdds]);
+
+    expect(odds).toEqual([[1, undefined], [2, 30.1], [3, 17.5], [4, 1.2]]);
+    expect(page.races[0].runners[3].result.finalWinOdds).toBe(3.8);
+  });
+
+  test('払戻の無いページでも読める', () => {
+    const page = parseResultPage(buildResultPage([{ number: 1, runners }]));
+
+    expect(page.races[0].runners.map(r => r.result.finalPlaceOdds)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});

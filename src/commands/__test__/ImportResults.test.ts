@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ImportData } from '@/commands/ImportData';
 import { ImportResults } from '@/commands/ImportResults';
+import { LongshotRecordAggregateRepository } from '@/repositories/aggregates/LongshotRecordAggregateRepository';
 import { ResultReconcileRepository } from '@/repositories/aggregates/ResultReconcileRepository';
+import { LongshotRecordQueryRepository } from '@/repositories/queries/LongshotRecordQueryRepository';
 import { createTestDb, type TestDatabase } from '@/test/helpers/testDb';
 import {
   buildResultPage,
@@ -177,6 +179,45 @@ describe('ImportResults', () => {
     expect(error).toHaveBeenCalledTimes(1);
     expect(entries()).toEqual(expectedEntries);
     expect(counts()).toMatchObject({ races: 2, results: 4 });
+  });
+
+  it.each([
+    ['着順の表記を読めない', '<td class="place">2</td>', '<td class="place">不明な表記</td>', 1],
+    ['人気が分からない', '<td class="pop">1</td>', '<td class="pop"></td>', 2]
+  ])('%s馬がいるレースは、読めるページを取り込み直すまで記録の対象にしない', (_, from, to, results) => {
+    const file = writePage('a.html', RACES.slice(0, 1));
+    const readable = buildResultPage(RACES.slice(0, 1));
+    writeFileSync(file, readable.replace(from, to));
+    const repository = new LongshotRecordQueryRepository(testDb.db);
+    // 合成ページの人気は全馬1番人気なので、下限を1にする
+    const unrecorded = () => repository.getUnrecordedRaces(DATE, 1);
+
+    new ImportResults(dbPath()).execute(file);
+    expect(counts()).toMatchObject({ races: 1, results });
+    expect(unrecorded()).toEqual([]);
+
+    writeFileSync(file, readable);
+    new ImportResults(dbPath()).execute(file);
+    expect(unrecorded()).toEqual([{ id: 1, race_date: DATE }]);
+  });
+
+  it('取り込み済みのレースは、出馬表や過去走をあとから取り込んでも取り込み済みのまま', async () => {
+    new ImportResults(dbPath()).execute(writePage('a.html', RACES.slice(0, 1)));
+    const [first] = rows<{ raceId: number; horseId: number }>(
+      'SELECT race_id AS raceId, horse_id AS horseId FROM race_entries ORDER BY id LIMIT 1'
+    );
+    new LongshotRecordAggregateRepository(testDb.db).replaceForRace(
+      first.raceId, [{ horseId: first.horseId, popularity: 1, topShare: 0.5, isCandidate: false }], false
+    );
+    const repository = new LongshotRecordQueryRepository(testDb.db);
+    const imported = () => repository.getRecords().map(row => row.result_imported);
+    expect(imported()).toEqual([1]);
+
+    await importShutuba([shutubaHorse(1), shutubaHorse(2), shutubaHorse(9)], 1);
+    expect(imported()).toEqual([1]);
+
+    await importShutuba([shutubaHorse(8, [previousRace()])], 11, '2025-05-01');
+    expect(imported()).toEqual([1]);
   });
 
   it('(a) 過去走が仮の番号で先に入っていても、結果ページの内容に直す', async () => {

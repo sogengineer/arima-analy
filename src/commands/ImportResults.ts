@@ -132,7 +132,9 @@ export class ImportResults {
       raceDate,
       raceType,
       raceName: raceName || '-',
-      totalHorses: runners.length + unreadRunners
+      totalHorses: runners.length + unreadRunners,
+      // 開催表記は取り込み済みの目印を兼ねる。一部の馬を読めないまま付けると、穴馬候補の成績からその馬だけが抜ける
+      kaisaiLabel: isFullyRead(runners, unreadRunners) ? conditions.kaisaiLabel : undefined
     });
 
     const horseIds = runners.map(runner => this.importRunner(raceId, raceDate, runner));
@@ -155,6 +157,10 @@ export class ImportResults {
     this.raceRepo.insertRaceResult(entryId, result);
     return horseId;
   }
+}
+
+function isFullyRead(runners: JRAResultRunner[], unreadRunners: number): boolean {
+  return unreadRunners === 0 && runners.every(runner => runner.entry.popularity != null);
 }
 
 function printTotals(totals: ImportTotals): void {
