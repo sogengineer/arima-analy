@@ -51,7 +51,8 @@ export function buildTrainingSamples(
       winLabel: position === 1 ? 1 : 0,
       showLabel: position <= 3 ? 1 : 0,
       finishPosition: position,
-      payoutWinOdds: row.payoutWinOdds
+      payoutWinOdds: row.payoutWinOdds,
+      popularity: row.popularity
     });
   }
   return samples;

@@ -33,6 +33,7 @@
 | 分析 | `horse_track_stats` | 馬別馬場適性 |
 | 分析 | `jockey_trainer_stats` | 騎手・調教師コンビ成績 |
 | 分析 | `horse_scores` | 馬スコア |
+| 分析 | `longshot_records` | 穴馬候補の記録 |
 
 ---
 
@@ -226,7 +227,7 @@ CREATE TABLE races (
   course_detail TEXT,         -- 「芝・右 外」等
   weather TEXT,
   start_time TEXT,
-  kaisai_label TEXT,          -- 「4回中山5日」
+  kaisai_label TEXT,          -- 「4回中山5日」。結果ページの全頭を読めたときだけ入れる
   lap_times TEXT,             -- ハロンタイム
   updated_at DATETIME,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -251,7 +252,7 @@ CREATE TABLE races (
 | course_detail | TEXT | コース詳細（「芝・右 外」等） |
 | weather | TEXT | 天候 |
 | start_time | TEXT | 発走時刻 |
-| kaisai_label | TEXT | 開催表記（「4回中山5日」） |
+| kaisai_label | TEXT | 開催表記（「4回中山5日」）。結果ページの全頭を読み取れたときだけ入り、取り込み済みの目印を兼ねる |
 | lap_times | TEXT | ハロンタイム |
 
 ---
@@ -491,6 +492,36 @@ CREATE TABLE horse_scores (
 | jockey_score | 8% |
 | trainer_score | 8% |
 | post_position_score | 5% |
+
+---
+
+### longshot_records（穴馬候補の記録）
+
+6番人気以下の馬の評価を、そのレースの開催日より前の結果だけで求めて残すテーブル。
+結果を取り込んだレースの記録は書き換えないので、採点のたびに上書きされる `horse_scores` とは分けている。
+選び方と記録の決まりは [MODELS.md](MODELS.md#穴馬候補) を参照。
+
+```sql
+CREATE TABLE longshot_records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entry_id INTEGER NOT NULL UNIQUE REFERENCES race_entries(id),
+  popularity INTEGER NOT NULL,
+  top_share REAL NOT NULL CHECK(top_share > 0 AND top_share <= 1),
+  is_candidate INTEGER NOT NULL CHECK(is_candidate IN (0, 1)),
+  before_result INTEGER NOT NULL CHECK(before_result IN (0, 1)),
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+| カラム | 型 | 説明 |
+|--------|-----|------|
+| id | INTEGER | 主キー |
+| entry_id | INTEGER | 出馬表ID |
+| popularity | INTEGER | 記録したときに登録されていた人気。結果を取り込んだあとに足した記録では、ふつう確定した人気 |
+| top_share | REAL | 過去の人気薄の中での位置。0.03 なら上位3%で、小さいほど人気の割に評価が高い |
+| is_candidate | INTEGER | 穴馬候補なら1。基準をあとで変えても、記録したときの判定を残す |
+| before_result | INTEGER | 結果が登録される前の記録なら1。結果を取り込んだあとに足した記録なら0 |
+| created_at | DATETIME | 記録した日時 |
 
 ---
 

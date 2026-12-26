@@ -20,7 +20,7 @@ description: "スコアリング / ML のドメイン正しさのレビュー。
 
 ### 対象ファイルの探索
 
-1. `src/constants/ScoringConstants.ts` / `src/constants/MLConstants.ts`（重み・閾値・既定値の唯一の置き場）
+1. `src/constants/ScoringConstants.ts` / `src/constants/LongshotConstants.ts`（重み・閾値・既定値の唯一の置き場）
 2. `src/domain/entities/Horse.ts` `Jockey.ts` `Trainer.ts` / `src/domain/valueObjects/ScoreComponents.ts` `Score.ts`
 3. `src/domain/services/ScoringOrchestrator.ts`（エンティティ組み立て・枠番算出）
 4. `src/features/FeatureBuilder.ts`（ML 特徴量の組み立て・`FEATURE_SPECS`）と `src/models/MachineLearningModel.ts`（条件付きロジット・学習/予測・walk-forward 検証）
@@ -90,20 +90,20 @@ as-of カットオフは既に実装されている: `ScoringOrchestrator.calcul
 - [ ] 既定値の方針が要素間で説明可能か（「データなし＝0点」と「データなし＝中間50点」が混在すると、欠損の多い馬のスコアが要素構成だけで上下する）
 - [ ] 新しい要素を足すとき、欠損時の値と理由が JSDoc に書かれているか
 - [ ] ML 側の欠損時フォールバックがスコアリング側の既定値と矛盾していないか（取得失敗は既定値で埋めず `null` を返して除外する、が現在の方針）
-- [ ] 既定値を `src/constants/MLConstants.ts` から引こうとしていないか。**このファイルは現在どのエクスポートも参照されていない死にコード**なので、新規参照を足す前に「この定数が実装の正なのか」を確認する（実装側の値と二重管理になる）
 
 **NG例（現状 — 既存債務）**: 欠損時の既定値が要素ごとに不統一。コース適性は `Horse.calculateVenueAptitudeScore` で裸の `return 50`、馬場適性は `TRACK_CONDITION_DEFAULT_SCORE`（50）、一方で距離適性とローテ適性は `return 0`、G1実績は `G1_DEFAULT_SCORE`（30）
 **OK例**: 既定値をすべて定数化し（`TRACK_CONDITION_DEFAULT_SCORE` / `G1_DEFAULT_SCORE` の形）、「実績なしを 0 とするか中間値とするか」の判断理由を JSDoc に残す
 
 #### 3.6 決定性・再現性
 
-現在の ML はランダムフォレストではなく、人気・オッズを使わない**条件付きロジット**（`trainConditionalLogit`。レース単位の softmax 尤度をニュートン法で最大化）。最終の単勝確率は、ML と市場の確率を `MARKET_BLEND_WEIGHT` で混ぜたもの（`FinalProbability`）で、複勝はそこから Harville 式で計算する。アンサンブルは無い。本番コードに乱数は無く、学習・予測は入力だけで決まる。
+現在の ML は、人気・オッズを使わない**条件付きロジット**（`trainConditionalLogit`。レース単位の softmax 尤度をニュートン法で最大化）。最終の単勝確率は、ML と市場の確率を `MARKET_BLEND_WEIGHT` で混ぜたもの（`FinalProbability`）で、複勝はそこから Harville 式で計算する。アンサンブルは無い。乱数を使うのは穴馬候補のランダムフォレスト（`RandomForest`）だけで、種は `LONGSHOT_FOREST.seed` に固定してあり、学習・予測は入力だけで決まる。
 
 - [ ] **同じ入力（同じ DB・同じ特徴量）に対して学習・予測が再現するか**。乱数・現在時刻・`Map`/`Set` の反復順に依存する処理を持ち込んでいないか
 - [ ] 乱数を新たに導入する場合、シードを引数か定数で固定し、テストから同じ結果を再現できるか（テスト側の `src/test/helpers/syntheticRaces.ts` の `mulberry32(seed)` が前例）
 - [ ] 正則化パラメータ（L2 の係数）・分類閾値・正規化係数・ラベル定義が、コードに直書きされず名前の付いた定数かオプション引数になっているか
 - [ ] `ML_FEATURE_NAMES` に対象レースの人気・オッズ由来の特徴量が入っていないか（市場は最後に混ぜる分だけ）
 - [ ] 検証と予測が**同じ最終確率の作り方**（`FinalProbability`）を通しているか
+- [ ] 穴馬候補（`LongshotFinder`）が、対象レースより前の日の結果だけで学習しているか。結果を取り込んだレースの記録（`longshot_records`）を書き換えていないか。印・買い目・最終確率に使っていないか
 - [ ] 同じ DB に対して同じコマンドを2回流したとき、スコア・検証指標が同じ値になるか（`src/models/__test__/MachineLearningModel.e2e.test.ts` の「検証結果は決定論的（同じDBなら同じ数値）」が前例）
 
 **NG例（現状 — 既存債務）**: 正則化パラメータが `optimizeWeights(lambda: number = 0.1)` のデフォルト引数に直書きされている／ラベル定義の除数がマジックナンバーで置かれている

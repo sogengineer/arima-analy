@@ -27,6 +27,8 @@ export interface TrainingSample {
   finishPosition: number;
   /** 払戻用オッズ（特徴量には使わない） */
   payoutWinOdds: number | null;
+  /** 1以上の人気順位（穴馬候補の人気薄の判定用） */
+  popularity: number | null;
 }
 
 /** レース単位にまとめた学習データ */
@@ -36,6 +38,8 @@ export interface TrainingRace {
   raceName: string;
   /** 市場暗黙確率をオッズ / 人気順位 / 一様 のどれから作ったか */
   marketProbSource: MarketProbSource;
+  /** 登録頭数。`samples` は着順の分かる馬だけなので、それより多いことがある */
+  fieldSize: number;
   samples: TrainingSample[];
 }
 

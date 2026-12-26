@@ -24,7 +24,8 @@ import {
   HORSE_COURSE_STATS_COLUMNS,
   HORSE_SCORES_COLUMNS,
   HORSE_TRACK_STATS_COLUMNS,
-  JOCKEY_TRAINER_STATS_COLUMNS
+  JOCKEY_TRAINER_STATS_COLUMNS,
+  LONGSHOT_RECORDS_COLUMNS
 } from './StatsTables';
 import { V_HORSE_DETAILS_COLUMNS, V_RACE_RESULTS_DETAIL_COLUMNS } from './Views';
 
@@ -44,7 +45,8 @@ import type {
   HorseCourseStatsTable,
   HorseScoresTable,
   HorseTrackStatsTable,
-  JockeyTrainerStatsTable
+  JockeyTrainerStatsTable,
+  LongshotRecordsTable
 } from './StatsTables';
 import type { HorseDetailsView, RaceResultsDetailView } from './Views';
 
@@ -77,6 +79,7 @@ export interface Database {
   horse_track_stats: HorseTrackStatsTable;
   jockey_trainer_stats: JockeyTrainerStatsTable;
   horse_scores: HorseScoresTable;
+  longshot_records: LongshotRecordsTable;
   v_horse_details: HorseDetailsView;
   v_race_results_detail: RaceResultsDetailView;
 }
@@ -111,7 +114,8 @@ export const TABLE_COLUMNS: { [K in TableName]: ColumnNames<Database[K]> } = {
   horse_course_stats: HORSE_COURSE_STATS_COLUMNS,
   horse_track_stats: HORSE_TRACK_STATS_COLUMNS,
   jockey_trainer_stats: JOCKEY_TRAINER_STATS_COLUMNS,
-  horse_scores: HORSE_SCORES_COLUMNS
+  horse_scores: HORSE_SCORES_COLUMNS,
+  longshot_records: LONGSHOT_RECORDS_COLUMNS
 };
 
 /** ビュー名 → 列名の集合 */
@@ -137,7 +141,8 @@ export const TABLE_NAMES: readonly TableName[] = [
   'horse_course_stats',
   'horse_track_stats',
   'jockey_trainer_stats',
-  'horse_scores'
+  'horse_scores',
+  'longshot_records'
 ];
 
 /** ビュー名。`pragma_table_xinfo` は実テーブルと同じく列を返す */

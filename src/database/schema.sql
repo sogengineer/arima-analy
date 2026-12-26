@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS races (
     course_detail TEXT,         -- 「芝・右 外」等のコース詳細
     weather TEXT,               -- 天候
     start_time TEXT,            -- 発走時刻
-    kaisai_label TEXT,          -- 「4回中山5日」
+    kaisai_label TEXT,          -- 「4回中山5日」。結果ページの全頭を読めたときだけ入れる
     lap_times TEXT,             -- ハロンタイム
     updated_at DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -275,6 +275,18 @@ CREATE TABLE IF NOT EXISTS horse_scores (
     FOREIGN KEY (horse_id) REFERENCES horses(id),
     FOREIGN KEY (race_id) REFERENCES races(id),
     UNIQUE(horse_id, race_id)
+);
+
+-- 穴馬候補の評価の記録
+-- horse_scores は10要素の点で採点のたびに上書きされる。こちらは結果を取り込んだあとに書き換えないことが目的なので分ける
+CREATE TABLE IF NOT EXISTS longshot_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id INTEGER NOT NULL UNIQUE REFERENCES race_entries(id),
+    popularity INTEGER NOT NULL,          -- 記録したときの人気
+    top_share REAL NOT NULL CHECK(top_share > 0 AND top_share <= 1),     -- 人気薄の中での位置（0.03 なら上位3%）
+    is_candidate INTEGER NOT NULL CHECK(is_candidate IN (0, 1)),         -- 記録したときの判定（基準を変えても当時の判定を残す）
+    before_result INTEGER NOT NULL CHECK(before_result IN (0, 1)),       -- 結果が登録される前の記録か
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 -- ============================================

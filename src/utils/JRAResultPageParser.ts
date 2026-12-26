@@ -15,6 +15,8 @@ interface RaceContext {
   winnerTimeMs?: number;
   /** 馬番 → 単勝の払戻から求めたオッズ（1着同着は2件） */
   winOddsByNumber: ReadonlyMap<number, number>;
+  /** 馬番 → 複勝の払戻から求めたオッズ */
+  placeOddsByNumber: ReadonlyMap<number, number>;
   /** 障害の同じ列は「平均1F」で、上がり3Fではない */
   hasLast3f: boolean;
 }
@@ -66,12 +68,18 @@ function parseRunners(
 
 function buildContext(unit: string, starters: string[]): RaceContext {
   const winner = starters.find(row => textOf(row, 'place') === '1');
-  const payouts = [...unit.matchAll(/aria-label="単勝、(\d+)番、([\d,]+)円/g)];
   return {
     winnerTimeMs: winner ? parseFinishTimeMs(textOf(winner, 'time')) : undefined,
-    winOddsByNumber: new Map(payouts.map(m => [Number(m[1]), Number(m[2].replace(/,/g, '')) / 100])),
+    winOddsByNumber: parsePayoutOdds(unit, '単勝'),
+    placeOddsByNumber: parsePayoutOdds(unit, '複勝'),
     hasLast3f: !unit.includes('class="f_time">平均1F<')
   };
+}
+
+/** 払戻は100円あたりの円なので、100で割るとオッズになる */
+function parsePayoutOdds(unit: string, betType: '単勝' | '複勝'): ReadonlyMap<number, number> {
+  const payouts = [...unit.matchAll(new RegExp(`aria-label="${betType}、(\\d+)番、([\\d,]+)円`, 'g'))];
+  return new Map(payouts.map(m => [Number(m[1]), Number(m[2].replace(/,/g, '')) / 100]));
 }
 
 /** @returns 読めない行は理由の文字列 */
@@ -106,7 +114,8 @@ function parseRunner(row: string, context: RaceContext): JRAResultRunner | strin
     result: {
       ...finish,
       ...parseTimes(row, context),
-      finalWinOdds: finish.finishPosition === 1 ? context.winOddsByNumber.get(horseNumber) : undefined
+      finalWinOdds: finish.finishPosition === 1 ? context.winOddsByNumber.get(horseNumber) : undefined,
+      finalPlaceOdds: context.placeOddsByNumber.get(horseNumber)
     }
   };
 }

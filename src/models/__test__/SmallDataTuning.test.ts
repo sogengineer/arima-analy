@@ -123,7 +123,8 @@ function buildRaces(count: number, horses = 8, seed = 7): TrainingRace[] {
         winLabel: pos === 1 ? 1 : 0,
         showLabel: pos <= 3 ? 1 : 0,
         finishPosition: pos,
-        payoutWinOdds: null
+        payoutWinOdds: null,
+        popularity: null
       };
     });
 
@@ -132,6 +133,7 @@ function buildRaces(count: number, horses = 8, seed = 7): TrainingRace[] {
       raceDate,
       raceName: `合成${r}`,
       marketProbSource: 'popularity',
+      fieldSize: horses,
       samples
     });
   }

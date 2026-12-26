@@ -3,7 +3,8 @@
  *
  * @remarks
  * `RaceAggregateRepository` は渡された1件の登録・更新を担う。ここは既存の行の
- * 移動と削除だけを扱うので分けている。
+ * 移動と削除だけを扱うので分けている。出走を参照する結果・スコア・穴馬候補の記録も
+ * 一緒に扱う（外部キーがあるので、残すと出走を消せない）。
  */
 
 import type { Database } from 'bun:sqlite';
@@ -23,7 +24,7 @@ export class ResultReconcileRepository {
    *
    * @remarks
    * 正しいレースに出走が無ければ1件を移す。消す出走からは、出馬表にしかない値と
-   * スコアを正しいレースへ引き継ぐ。
+   * スコア・穴馬候補の記録を正しいレースへ引き継ぐ。
    */
   consolidateSameDayEntries(raceId: number, horseId: number): void {
     const strays = selectRows(
@@ -43,7 +44,7 @@ export class ResultReconcileRepository {
         .compile()
     );
     const [first] = strays;
-    if (first && !this.hasEntry(raceId, horseId)) {
+    if (first && this.findEntryId(raceId, horseId) == null) {
       this.moveEntry(first, raceId);
       strays.shift();
     }
@@ -97,7 +98,7 @@ export class ResultReconcileRepository {
     }
   }
 
-  private hasEntry(raceId: number, horseId: number): boolean {
+  private findEntryId(raceId: number, horseId: number): number | null {
     const found = selectRow(
       this.db,
       queryBuilder
@@ -107,13 +108,35 @@ export class ResultReconcileRepository {
         .where('horse_id', '=', horseId)
         .compile()
     );
-    return found != null;
+    return found?.id ?? null;
   }
 
-  /** 正しいレース側に無い値とスコアだけを引き継ぐ。ある値は上書きしない */
+  /** 正しいレース側に無い値・スコア・記録だけを引き継ぐ。ある値は上書きしない */
   private handOver(from: EntryRef, raceId: number): void {
     this.fillCardValues(from, raceId);
     if (!this.hasScore(raceId, from.horse_id)) this.moveScores(from, raceId);
+    this.moveLongshotRecord(from, raceId);
+  }
+
+  private moveLongshotRecord(from: EntryRef, raceId: number): void {
+    const targetId = this.findEntryId(raceId, from.horse_id);
+    if (targetId == null || this.hasLongshotRecord(targetId)) return;
+    runStatement(
+      this.db,
+      queryBuilder
+        .updateTable('longshot_records')
+        .set({ entry_id: targetId })
+        .where('entry_id', '=', from.id)
+        .compile()
+    );
+  }
+
+  private hasLongshotRecord(entryId: number): boolean {
+    const found = selectRow(
+      this.db,
+      queryBuilder.selectFrom('longshot_records').select('id').where('entry_id', '=', entryId).compile()
+    );
+    return found != null;
   }
 
   /** 対象は出馬表にしかない列だけ。結果の確定オッズ（final_win_odds）は読まない */
@@ -187,10 +210,11 @@ export class ResultReconcileRepository {
     );
   }
 
-  /** 出走を、参照している結果・スコアごと消す */
+  /** 出走を、参照している結果・スコア・穴馬候補の記録ごと消す */
   private deleteEntry(entry: EntryRef): void {
     this.deleteResult(entry.id);
     this.deleteScores(entry.race_id, entry.horse_id);
+    runStatement(this.db, queryBuilder.deleteFrom('longshot_records').where('entry_id', '=', entry.id).compile());
     runStatement(this.db, queryBuilder.deleteFrom('race_entries').where('id', '=', entry.id).compile());
   }
 

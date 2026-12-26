@@ -63,7 +63,7 @@ description: "有馬記念分析システムのアーキテクチャ/レイヤ�
 
 - [ ] スコアの重み・閾値・スコアテーブルが `src/constants/` にあり、**`SCORE_WEIGHTS`（`src/constants/ScoringConstants.ts` の `SCORE_WEIGHTS`）が重みの唯一の定義**であることを崩していないか
 - [ ] domain / models / commands が重みの数値を再宣言・複製していないか（参照は import で行う。`src/commands/CalculateScore.ts` が `SCORE_WEIGHTS` を import する形が正）
-- [ ] 距離・期間の閾値が `src/constants/DistanceConstants.ts`、ML パラメータが `src/constants/MLConstants.ts` に置かれているか
+- [ ] 距離・期間の閾値が `src/constants/DistanceConstants.ts`、穴馬候補の選び方と記録の決まりが `src/constants/LongshotConstants.ts` に置かれているか
 - ※ 重み合計が 1.0 か、スコアリングと ML の特徴量が一致しているかという**ドメイン上の正しさは review-scoring 管轄**。本項は「定義が 1 箇所か」という配置だけを見る
 
 #### 1.6 ファイル配置と命名語彙の一致

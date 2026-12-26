@@ -27,9 +27,11 @@ flowchart LR
 
     subgraph predict["分析・予測"]
         DB --> Scoring[スコアリング<br/>10要素]
-        DB --> ML[ML予測<br/>RF+LR]
+        DB --> ML[ML予測<br/>条件付きロジット]
+        DB --> Longshot[穴馬候補<br/>ランダムフォレスト]
         Scoring --> Final[最終予想]
         ML --> Final
+        Longshot --> Track[記録して<br/>成績を確かめる]
     end
 ```
 
@@ -372,6 +374,7 @@ src/
 ├── commands/                    # CLIコマンド層
 │   ├── CalculateScore.ts       # スコアリング実行
 │   ├── Backtest.ts             # バックテスト実行
+│   ├── TrackLongshots.ts       # 穴馬候補の記録と成績
 │   ├── ImportData.ts           # データインポート
 │   └── ...
 │
@@ -402,11 +405,13 @@ src/
 │       └── ScoreAggregateRepository.ts
 │
 ├── models/                      # 機械学習モデル
-│   └── MachineLearningModel.ts # 学習・予測・検証の入口
+│   ├── MachineLearningModel.ts # 学習・予測・検証の入口
+│   ├── LongshotFinder.ts       # 穴馬候補の選び方
+│   └── RandomForest.ts         # 穴馬候補に使うランダムフォレスト
 │
 ├── constants/                   # 定数
 │   ├── ScoringConstants.ts     # 重み配分 (唯一の定義箇所)
-│   ├── MLConstants.ts          # MLパラメータ
+│   ├── LongshotConstants.ts    # 穴馬候補の選び方と記録の決まり
 │   └── DistanceConstants.ts    # 距離カテゴリ
 │
 ├── database/                    # DB関連
