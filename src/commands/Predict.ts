@@ -31,7 +31,7 @@ import {
 export const RECOMMENDATION_THRESHOLDS = {
   /** 単勝を推奨する単勝確率 */
   win: 0.25,
-  /** 市場より何ポイント高ければ「妙味あり」とみなすか */
+  /** 最終の単勝確率が市場よりどれだけ高ければ「市場より高く評価している馬」に挙げるか */
   valueEdge: 0.03,
   /** 複勝を推奨する3着以内確率 */
   show: 0.5
@@ -171,7 +171,6 @@ export class Predict {
   }
 
   private displayValueHorses(predictions: PredictionResult[]): void {
-    // 妙味馬: モデル確率が市場の暗黙確率を上回る馬
     const valueHorses = predictions
       .filter(p => p.winProbability - p.marketImpliedProb >= RECOMMENDATION_THRESHOLDS.valueEdge)
       .slice(0, 3);
