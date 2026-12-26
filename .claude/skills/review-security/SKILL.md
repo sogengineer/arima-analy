@@ -42,6 +42,7 @@ description: "外部データ取得と取り込み経路のセキュリティレ
 #### 4.2 スクレイピングの作法
 
 - [ ] タイムアウトが設定され、超過時に接続が破棄されるか（`JRAFetcher` の `defaultOptions.timeout` = 30000ms と `request.setTimeout(...)` → `request.destroy()`）
+- [ ] レース結果の一括取得（`src/commands/FetchResults.ts`）の間隔・上限・時間帯・即停止の決まりを緩めていないか。相手サイトの迷惑にならないことを優先する方針で、緩める変更には利用者の了承が要る
 - [ ] 複数 URL をループで取る経路（`src/utils/JRAFetcher.ts` を使う新規コマンド等）に、リクエスト間隔（sleep / レートリミット）が入っているか。間隔制御なしのループ取得・一括取得を新設・拡張する変更は WARN 以上
 - [ ] User-Agent の扱いが妥当か（`JRAFetcher.defaultOptions.userAgent` はデスクトップ Chrome を騙る固定値。相手サイトの規約・robots の観点で、これを新たに増やす・偽装を強める変更は理由が要る）
 - [ ] レスポンスのエンコーディング判定が壊れていないか（`JRAFetcher.convertEncoding` はオプション既定の Shift_JIS で decode し、未知指定時は Shift_JIS → UTF-8 のフォールバック。HTTP ヘッダの charset は見ていない点を踏まえた変更か）
@@ -89,7 +90,7 @@ lint（error）が機械検出するため本項では見ない（一覧は revi
 
 #### 4.6 生成物・秘密情報をリポジトリに入れていないか
 
-- [ ] 生成物（`*.db` / `*.sqlite` / `data/extracted-*.json` / `data/horse-extracted-data.json` / `data/jra-page.html`）が `.gitignore` に残っており、差分に混ざっていないか
+- [ ] 生成物（`*.db` / `*.sqlite` / `data/extracted-*.json` / `data/horse-extracted-data.json` / `data/jra-page.html` / `data/results/`）が `.gitignore` に残っており、差分に混ざっていないか
 - [ ] 出力先のファイル名を変える変更は `.gitignore` も同時に更新しているか（無視パターンと実際の出力パスがズレると生成物がコミットされる）
 - [ ] `.env` を読み書きするコード・スクリプトを追加していないか（このリポジトリでは hook でブロックされる運用。確認は Read ツールで行う）
 - [ ] 認証情報・トークン・API キーをコードに直書きしていないか（**新たに持ち込む変更は必ず指摘対象**）

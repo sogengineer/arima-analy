@@ -23,7 +23,7 @@ description: "スコアリング / ML のドメイン正しさのレビュー。
 1. `src/constants/ScoringConstants.ts` / `src/constants/MLConstants.ts`（重み・閾値・既定値の唯一の置き場）
 2. `src/domain/entities/Horse.ts` `Jockey.ts` `Trainer.ts` / `src/domain/valueObjects/ScoreComponents.ts` `Score.ts`
 3. `src/domain/services/ScoringOrchestrator.ts`（エンティティ組み立て・枠番算出）
-4. `src/features/FeatureBuilder.ts`（ML 特徴量の組み立て・`FEATURE_SPECS`）と `src/models/MachineLearningModel.ts`（L2正則化ロジスティック回帰・学習/予測・walk-forward 検証）
+4. `src/features/FeatureBuilder.ts`（ML 特徴量の組み立て・`FEATURE_SPECS`）と `src/models/MachineLearningModel.ts`（条件付きロジット・学習/予測・walk-forward 検証）
 5. `src/commands/Backtest.ts` `CalculateScore.ts` `Predict.ts`
 6. `src/repositories/queries/HorseQueryRepository.ts` / `JockeyQueryRepository.ts` / `src/repositories/aggregates/ScoreAggregateRepository.ts`（特徴量の供給元。**リーク判定はここを読まないとできない**）
 7. `docs/MODELS.md`（配分表・計算式）と `README.md` / `docs/ARCHITECTURE.md` / `.claude/skills/help` / `.claude/skills/score-calc` の配分記述
@@ -97,15 +97,17 @@ as-of カットオフは既に実装されている: `ScoringOrchestrator.calcul
 
 #### 3.6 決定性・再現性
 
-現在の ML はランダムフォレストではなく、**L2正則化ロジスティック回帰**（`trainL2Logistic`。特徴量標準化 + full-batch 勾配降下 + 収束判定。単勝はレース内 softmax）。アンサンブルは無い。本番コードに乱数は無く、学習・予測は入力だけで決まる。
+現在の ML はランダムフォレストではなく、人気・オッズを使わない**条件付きロジット**（`trainConditionalLogit`。レース単位の softmax 尤度をニュートン法で最大化）。最終の単勝確率は、ML と市場の確率を `MARKET_BLEND_WEIGHT` で混ぜたもの（`FinalProbability`）で、複勝はそこから Harville 式で計算する。アンサンブルは無い。本番コードに乱数は無く、学習・予測は入力だけで決まる。
 
 - [ ] **同じ入力（同じ DB・同じ特徴量）に対して学習・予測が再現するか**。乱数・現在時刻・`Map`/`Set` の反復順に依存する処理を持ち込んでいないか
 - [ ] 乱数を新たに導入する場合、シードを引数か定数で固定し、テストから同じ結果を再現できるか（テスト側の `src/test/helpers/syntheticRaces.ts` の `mulberry32(seed)` が前例）
 - [ ] 正則化パラメータ（L2 の係数）・分類閾値・正規化係数・ラベル定義が、コードに直書きされず名前の付いた定数かオプション引数になっているか
+- [ ] `ML_FEATURE_NAMES` に対象レースの人気・オッズ由来の特徴量が入っていないか（市場は最後に混ぜる分だけ）
+- [ ] 検証と予測が**同じ最終確率の作り方**（`FinalProbability`）を通しているか
 - [ ] 同じ DB に対して同じコマンドを2回流したとき、スコア・検証指標が同じ値になるか（`src/models/__test__/MachineLearningModel.e2e.test.ts` の「検証結果は決定論的（同じDBなら同じ数値）」が前例）
 
 **NG例（現状 — 既存債務）**: 正則化パラメータが `optimizeWeights(lambda: number = 0.1)` のデフォルト引数に直書きされている／ラベル定義の除数がマジックナンバーで置かれている
-**OK例**: `trainL2Logistic(X, y, options)` が `options.l2 ?? 1.0` として受け取り、呼び出し側が値を明示できる形になっている
+**OK例**: `trainConditionalLogit(races, options)` が `options.l2 ?? DEFAULT_L2` として受け取り、呼び出し側が値を明示できる形になっている
 
 #### 3.7 枠番の JRA 割当規則
 

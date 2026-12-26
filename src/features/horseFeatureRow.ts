@@ -10,12 +10,18 @@
 
 import type { EntryWithDetailsRow } from '@/repositories/queries/RaceQueryRepository';
 import type { PreviousRaceRow } from '@/repositories/queries/HorseQueryRepository';
+import type { WinRecord } from '@/repositories/queries/JockeyQueryRepository';
 import type { ScoreComponents } from '@/domain/valueObjects/ScoreComponents';
 import { MS_PER_DAY } from '@/constants/DistanceConstants';
-import type { MarketProbSource } from './MarketProbability';
+import { popularityWinRate, type MarketProbSource } from './MarketProbability';
+import { mean } from './featureMath';
 import {
   ASSIGNED_WEIGHT_BASE,
   LAST_3F_BASE_SECONDS,
+  DEFAULT_RECENT_MARGIN_SECONDS,
+  MAX_MARGIN_SECONDS,
+  SMOOTHING_PRIOR_RUNS,
+  SMOOTHING_PRIOR_WIN_RATE,
   emptyRuleScores,
   toVector,
   type HorseFeatureRow,
@@ -33,7 +39,13 @@ const DEFAULT_PREV_FIELD_SIZE = 16;
  */
 export interface RaceFeatureContext {
   ruleMap: Map<number, ScoreComponents>;
-  prevMap: Map<number, PreviousRaceRow>;
+  /** 馬ID → 近走（新しい順） */
+  recentMap: Map<number, PreviousRaceRow[]>;
+  jockeyRecords: Map<number, WinRecord>;
+  trainerRecords: Map<number, WinRecord>;
+  ages: number[];
+  /** 馬ID → 走破タイム評価 */
+  speedMap: Map<number, number>;
   payoutOddsMap: Map<number, number>;
   /** 特徴量に使う単勝オッズ（レース内に欠損があれば全馬 null） */
   oddsList: (number | null)[];
@@ -180,6 +192,40 @@ function relativeFeatures(
   };
 }
 
+/** 出走の少なさを平均で補った勝率 */
+function smoothedWinRate(record: WinRecord | undefined): number {
+  const runs = record?.runs ?? 0;
+  const wins = record?.wins ?? 0;
+  return (wins + SMOOTHING_PRIOR_WIN_RATE * SMOOTHING_PRIOR_RUNS) / (runs + SMOOTHING_PRIOR_RUNS);
+}
+
+/** 人気から見た1走の評価（頭数の違うレースを比べられるよう平均的な馬を0にする） */
+function marketRating(popularity: number, fieldSize: number): number {
+  let total = 0;
+  for (let rank = 1; rank <= fieldSize; rank++) total += popularityWinRate(rank);
+  return Math.log((popularityWinRate(popularity) / total) * fieldSize);
+}
+
+/** 近走の着差と人気評価 */
+function recentFormFeatures(
+  recent: PreviousRaceRow[]
+): Pick<MLFeatures, 'recentMarginMean' | 'recentMarketRating'> {
+  const margins = recent
+    .map(run => run.margin_seconds)
+    .filter(margin => margin != null)
+    .map(margin => Math.min(margin, MAX_MARGIN_SECONDS));
+  const ratings: number[] = [];
+  for (const run of recent) {
+    if (run.popularity == null || run.popularity < 1) continue;
+    ratings.push(marketRating(run.popularity, run.total_horses ?? DEFAULT_PREV_FIELD_SIZE));
+  }
+
+  return {
+    recentMarginMean: margins.length > 0 ? mean(margins) : DEFAULT_RECENT_MARGIN_SECONDS,
+    recentMarketRating: ratings.length > 0 ? mean(ratings) : 0
+  };
+}
+
 /**
  * 出走1頭ぶんの特徴量行を組み立てる
  *
@@ -193,12 +239,20 @@ export function buildHorseFeatureRow(
   context: RaceFeatureContext
 ): HorseFeatureRow {
   const scores = context.ruleMap.get(entry.horse_id);
+  const recent = context.recentMap.get(entry.horse_id) ?? [];
+  const trainerRecord =
+    entry.trainer_id == null ? undefined : context.trainerRecords.get(entry.trainer_id);
 
   const features: MLFeatures = {
     ...marketFeatures(index, context),
     ...physicalFeatures(entry, index, context),
     ...careerFeatures(entry),
-    ...previousRaceFeatures(context.prevMap.get(entry.horse_id), context.cutoffTime),
+    ...previousRaceFeatures(recent[0], context.cutoffTime),
+    ...recentFormFeatures(recent),
+    jockeyWinRate: smoothedWinRate(context.jockeyRecords.get(entry.jockey_id)),
+    trainerWinRate: smoothedWinRate(trainerRecord),
+    horseAge: context.ages[index],
+    speedRating: context.speedMap.get(entry.horse_id) ?? 0,
     ...relativeFeatures(index, context),
     ruleScores: scores ? scores.toPlainObject() : emptyRuleScores()
   };

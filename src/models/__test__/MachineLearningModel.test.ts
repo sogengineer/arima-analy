@@ -8,7 +8,6 @@
 
 import { describe, it, expect } from 'bun:test';
 import {
-  sigmoid,
   softmax,
   clampProbability,
   binaryLogLoss,
@@ -16,9 +15,6 @@ import {
   spearmanCorrelation,
   computeStandardization,
   standardize,
-  trainL2Logistic,
-  linearScore,
-  predictProbability,
   calibrateShowProbabilities,
   buildCalibrationTable,
   evaluateRaces,
@@ -32,17 +28,6 @@ function sumOf(values: number[]): number {
   for (const v of values) total += v;
   return total;
 }
-
-describe('sigmoid', () => {
-  it('x=0 のとき 0.5', () => {
-    expect(sigmoid(0)).toBe(0.5);
-  });
-
-  it('大きな入力でもオーバーフローしない', () => {
-    expect(sigmoid(1e6)).toBeCloseTo(1, 10);
-    expect(sigmoid(-1e6)).toBeCloseTo(0, 10);
-  });
-});
 
 describe('softmax', () => {
   it('合計が1になる', () => {
@@ -161,73 +146,6 @@ describe('標準化', () => {
     // 学習データに無い値でも同じ変換が適用される
     expect(standardize([mean[0]], mean, std)[0]).toBe(0);
     expect(standardize([mean[0] + std[0]], mean, std)[0]).toBeCloseTo(1, 10);
-  });
-});
-
-describe('trainL2Logistic', () => {
-  /** 線形分離できるデータ */
-  const makeSeparable = () => {
-    const X: number[][] = [];
-    const y: number[] = [];
-    for (let i = 0; i < 60; i++) {
-      const x = i / 60;
-      X.push([x, Math.sin(i)]);
-      y.push(x > 0.5 ? 1 : 0);
-    }
-    return { X, y };
-  };
-
-  it('学習して収束する', () => {
-    const { X, y } = makeSeparable();
-    const model = trainL2Logistic(X, y, { l2: 0.1, maxIterations: 2000 });
-    expect(model.converged).toBe(true);
-    expect(model.iterations).toBeGreaterThan(0);
-    expect(model.weights.every(w => Number.isFinite(w))).toBe(true);
-  });
-
-  it('シグナルのある特徴量を正しく分離する', () => {
-    const { X, y } = makeSeparable();
-    const model = trainL2Logistic(X, y, { l2: 0.01, maxIterations: 3000 });
-    expect(predictProbability(model, [0.9, 0])).toBeGreaterThan(
-      predictProbability(model, [0.1, 0])
-    );
-  });
-
-  it('正則化を強くすると係数が小さくなる', () => {
-    const { X, y } = makeSeparable();
-    const weak = trainL2Logistic(X, y, { l2: 0.001, maxIterations: 3000 });
-    const strong = trainL2Logistic(X, y, { l2: 1000, maxIterations: 3000 });
-    const norm = (w: number[]) => Math.sqrt(sumOf(w.map(v => v * v)));
-    expect(norm(strong.weights)).toBeLessThan(norm(weak.weights));
-  });
-
-  it('標準化パラメータをモデルに保存する', () => {
-    const { X, y } = makeSeparable();
-    const model = trainL2Logistic(X, y);
-    expect(model.mean).toHaveLength(2);
-    expect(model.std).toHaveLength(2);
-    expect(model.std.every(s => s > 0)).toBe(true);
-  });
-
-  it('バイアスは基準率のロジットに近づく（特徴量が無情報なとき）', () => {
-    const X = Array.from({ length: 100 }, () => [0]);
-    const y = Array.from({ length: 100 }, (_, i) => (i < 20 ? 1 : 0));
-    const model = trainL2Logistic(X, y, { maxIterations: 2000 });
-    // 基準率0.2 → sigmoid(bias) ≈ 0.2
-    expect(sigmoid(model.bias)).toBeCloseTo(0.2, 2);
-  });
-
-  it('空データでも例外を投げない', () => {
-    const model = trainL2Logistic([], []);
-    expect(model.weights).toEqual([]);
-    expect(model.converged).toBe(true);
-  });
-
-  it('linearScore と predictProbability が整合する', () => {
-    const { X, y } = makeSeparable();
-    const model = trainL2Logistic(X, y);
-    const x = [0.7, 0.1];
-    expect(predictProbability(model, x)).toBeCloseTo(sigmoid(linearScore(model, x)), 12);
   });
 });
 
@@ -427,6 +345,12 @@ describe('特徴量の定義整合性', () => {
       ruleTotalScore: 0.6,
       ruleTotalZ: 1.1,
       ruleTotalRankNorm: 0,
+      jockeyWinRate: 0.07,
+      trainerWinRate: 0.07,
+      recentMarginMean: 1.3,
+      recentMarketRating: 0,
+      horseAge: 4,
+      speedRating: 0,
       ruleScores: {
         recentPerformanceScore: 70,
         venueAptitudeScore: 60,
@@ -472,6 +396,12 @@ describe('特徴量の定義整合性', () => {
       ruleTotalScore: 0,
       ruleTotalZ: 0,
       ruleTotalRankNorm: 0,
+      jockeyWinRate: 0.07,
+      trainerWinRate: 0.07,
+      recentMarginMean: 1.3,
+      recentMarketRating: 0,
+      horseAge: 4,
+      speedRating: 0,
       ruleScores: {
         recentPerformanceScore: 0,
         venueAptitudeScore: 0,

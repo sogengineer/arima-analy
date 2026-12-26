@@ -8,13 +8,12 @@
  * 2. **λ（L2強度）を学習窓の内側分割だけで選ぶ**（検証ブロックのデータは使わない）
  * 3. 選んだ λ で学習し、検証ブロックを評価
  *
- * を行う。市場のみモデル・小モデルも同じ手続き（同じ内側分割・同じ候補）で学習するので、
- * 比較表の各列は「同じ条件で最善を尽くしたモデル同士」の比較になる。
+ * を行う。市場のみモデル・小モデルも MLと同じ手続き（同じ内側分割・同じ候補）で学習する。
+ * 総合指標・較正・ゲートは、MLと市場を混ぜた最終確率で計算する。
  */
 
 import type {
   EvaluationMetrics,
-  LogisticModel,
   MarketSourceCounts,
   ScoredRace,
   SkippedBlock,
@@ -24,24 +23,24 @@ import type {
   WalkForwardOptions,
   WalkForwardResult
 } from './MachineLearningTypes';
+import { buildCalibrationTable, splitRacesIntoDateBlocks } from './MachineLearningMath';
 import {
-  buildCalibrationTable,
-  maskToMarketFeatures,
-  maskToSmallModelFeatures,
-  splitRacesIntoDateBlocks
-} from './MachineLearningMath';
-import { trainL2Logistic } from './LogisticRegression';
+  MARKET_ONLY_BASIS,
+  ML_BASIS,
+  SMALL_MODEL_BASIS,
+  type ModelBasis
+} from './ModelBasis';
+import { fitRaceModel, type RaceModel } from './RaceModel';
 import {
   buildAdoptionGate,
   collectWinProbsAndLabels,
   emptyWalkForwardResult,
   evaluateRaces
 } from './RaceEvaluation';
-import { scoreRace, scoreRaceByMarket, scoreRaceByRule, scoreRaceWithMask } from './RaceScoring';
+import { scoreRace, scoreRaceByMarket, scoreRaceByRule, scoreRaceFinal } from './RaceScoring';
 import {
   DEFAULT_L2_CANDIDATES,
   tuneOnTrainWindow,
-  type FeatureMask,
   type TuningResult
 } from './HyperparameterSelection';
 import {
@@ -50,18 +49,10 @@ import {
   MIN_WALK_FORWARD_RACES
 } from './MachineLearningConstants';
 
-/** 1ブロック分のテスト区間に付けた確率（ML と4種のベースライン） */
+/** テスト区間に付けた確率（最終確率・ML評価と4種のベースライン） */
 interface WalkForwardScores {
-  ml: ScoredRace[];
-  marketModel: ScoredRace[];
-  smallModel: ScoredRace[];
-  market: ScoredRace[];
-  rule: ScoredRace[];
-}
-
-/** 全ブロックぶんの確率を貯める箱 */
-interface ScoreAccumulator {
-  ml: ScoredRace[];
+  final: ScoredRace[];
+  mlOnly: ScoredRace[];
   marketModel: ScoredRace[];
   smallModel: ScoredRace[];
   market: ScoredRace[];
@@ -89,7 +80,14 @@ export function runWalkForwardValidation(
     );
   }
 
-  const acc: ScoreAccumulator = { ml: [], marketModel: [], smallModel: [], market: [], rule: [] };
+  const acc: WalkForwardScores = {
+    final: [],
+    mlOnly: [],
+    marketModel: [],
+    smallModel: [],
+    market: [],
+    rule: []
+  };
   const blockResults: WalkForwardBlock[] = [];
   const skippedBlocks: SkippedBlock[] = [];
   const marketSourceCounts: MarketSourceCounts = { odds: 0, popularity: 0, uniform: 0 };
@@ -108,7 +106,8 @@ export function runWalkForwardValidation(
     const evaluated = evaluateBlock(races, range, options);
     if (!evaluated) continue;
 
-    acc.ml.push(...evaluated.scores.ml);
+    acc.final.push(...evaluated.scores.final);
+    acc.mlOnly.push(...evaluated.scores.mlOnly);
     acc.marketModel.push(...evaluated.scores.marketModel);
     acc.smallModel.push(...evaluated.scores.smallModel);
     acc.market.push(...evaluated.scores.market);
@@ -117,7 +116,7 @@ export function runWalkForwardValidation(
     blockResults.push(evaluated.result);
   }
 
-  if (acc.ml.length === 0) {
+  if (acc.final.length === 0) {
     return emptyWalkForwardResult(
       buildNoBlockReason(skippedBlocks, minTrainRaces),
       minTrainRaces,
@@ -191,16 +190,17 @@ interface SummaryContext {
 }
 
 /** 貯めた確率を指標へまとめる */
-function summarize(acc: ScoreAccumulator, ctx: SummaryContext): WalkForwardResult {
-  const overall = evaluateRaces(acc.ml);
+function summarize(acc: WalkForwardScores, ctx: SummaryContext): WalkForwardResult {
+  const overall = evaluateRaces(acc.final);
   const marketModelBaseline = evaluateRaces(acc.marketModel);
-  const { probs, labels } = collectWinProbsAndLabels(acc.ml);
+  const { probs, labels } = collectWinProbsAndLabels(acc.final);
 
   return {
     overall,
     marketModelBaseline,
     marketBaseline: evaluateRaces(acc.market),
     smallModelBaseline: evaluateRaces(acc.smallModel),
+    mlOnly: evaluateRaces(acc.mlOnly),
     marketSourceCounts: ctx.marketSourceCounts,
     ruleBaseline: evaluateRaces(acc.rule),
     blocks: ctx.blocks,
@@ -216,38 +216,30 @@ function summarize(acc: ScoreAccumulator, ctx: SummaryContext): WalkForwardResul
   };
 }
 
-/** 学習済みの単勝・複勝モデルと、そのとき選ばれたハイパーパラメータ */
-interface FittedModels {
-  win: LogisticModel;
-  show: LogisticModel;
+/** 学習済みモデルと、そのとき選ばれたハイパーパラメータ */
+interface FittedModel {
+  model: RaceModel;
   tuning: TuningResult;
 }
 
 /**
- * 学習窓だけで λ を選び、その λ で単勝・複勝モデルを学習する
+ * 学習窓だけで λ を選び、その λ でモデルを学習する
  *
  * @param trainRaces - **学習窓のレースのみ**。検証ブロックのレースは渡さない
  */
 function fitWithTunedLambda(
   trainRaces: TrainingRace[],
-  mask: FeatureMask,
+  basis: ModelBasis,
   options: WalkForwardOptions
-): FittedModels {
+): FittedModel {
   const tuning = tuneOnTrainWindow(trainRaces, {
     candidates: options.l2Candidates ?? DEFAULT_L2_CANDIDATES,
     train: options.train,
-    mask
+    basis
   });
-
-  const samples = trainRaces.flatMap(r => r.samples);
-  const X = samples.map(s => mask(s.vector));
   const train: TrainOptions = { ...options.train, l2: tuning.lambda };
 
-  return {
-    win: trainL2Logistic(X, samples.map(s => s.winLabel), train),
-    show: trainL2Logistic(X, samples.map(s => s.showLabel), train),
-    tuning
-  };
+  return { model: fitRaceModel(trainRaces, basis, train), tuning };
 }
 
 /**
@@ -265,23 +257,20 @@ function evaluateBlock(
   if (trainRaces.length === 0 || testRaces.length === 0) return null;
   if (trainRaces.flatMap(r => r.samples).length < MIN_TRAINING_SAMPLES) return null;
 
-  const identity: FeatureMask = v => v;
-  const full = fitWithTunedLambda(trainRaces, identity, options);
-  const marketOnly = fitWithTunedLambda(trainRaces, maskToMarketFeatures, options);
-  const small = fitWithTunedLambda(trainRaces, maskToSmallModelFeatures, options);
-
-  const scored = testRaces.map(r => scoreRace(r.samples, full.win, full.show));
+  const ml = fitWithTunedLambda(trainRaces, ML_BASIS, options);
+  const scoreWith = (basis: ModelBasis) => {
+    const { model } = fitWithTunedLambda(trainRaces, basis, options);
+    return testRaces.map(r => scoreRace(r.samples, model));
+  };
+  const scored = testRaces.map(r => scoreRaceFinal(r.samples, ml.model));
 
   return {
-    result: buildBlockResult(range, trainRaces.length, testRaces, full.tuning, evaluateRaces(scored)),
+    result: buildBlockResult(range, trainRaces.length, testRaces, ml.tuning, evaluateRaces(scored)),
     scores: {
-      ml: scored,
-      marketModel: testRaces.map(r =>
-        scoreRaceWithMask(r.samples, marketOnly, maskToMarketFeatures)
-      ),
-      smallModel: testRaces.map(r =>
-        scoreRaceWithMask(r.samples, small, maskToSmallModelFeatures)
-      ),
+      final: scored,
+      mlOnly: testRaces.map(r => scoreRace(r.samples, ml.model)),
+      marketModel: scoreWith(MARKET_ONLY_BASIS),
+      smallModel: scoreWith(SMALL_MODEL_BASIS),
       market: testRaces.map(r => scoreRaceByMarket(r.samples)),
       rule: testRaces.map(r => scoreRaceByRule(r.samples))
     },

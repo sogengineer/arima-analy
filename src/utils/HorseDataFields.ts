@@ -11,11 +11,11 @@ const PREVIOUS_RACE_POSITIONS: PreviousRaceResult['position'][] = [
  * JRA表記の性別文字を正規化する
  *
  * @remarks
- * 「セン」「セ」「騸」はいずれも騸馬。性別が読めなかった場合は従来のデフォルト値 '牡'。
+ * 「せん」「セン」「セ」「騸」はいずれも騸馬（結果ページは「せん」）。性別が読めなかった場合は従来のデフォルト値 '牡'。
  */
 export function normalizeSex(raw: string | undefined): '牡' | '牝' | '騸' {
   if (raw === '牝') return '牝';
-  if (raw === 'セン' || raw === 'セ' || raw === '騸') return '騸';
+  if (raw === 'せん' || raw === 'セン' || raw === 'セ' || raw === '騸') return '騸';
   return '牡';
 }
 

@@ -19,6 +19,7 @@ export type EntryWithDetailsRow = Selectable<RaceEntriesTable> & {
   trainer_id: number | null;
   trainer_name: string | null;
   jockey_name: string | null;
+  birth_year: number | null;
 };
 
 /** 会場名付きでレースを引く共通の組み立て */
@@ -132,7 +133,8 @@ export class RaceQueryRepository {
           'mares.name as mare_name',
           'horses.trainer_id',
           'trainers.name as trainer_name',
-          'jockeys.name as jockey_name'
+          'jockeys.name as jockey_name',
+          'horses.birth_year'
         ])
         .where('race_entries.race_id', '=', raceId)
         .orderBy('race_entries.horse_number')

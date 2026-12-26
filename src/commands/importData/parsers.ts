@@ -40,6 +40,9 @@ export function parseJapaneseDate(dateStr: string): string {
   return dateStr;
 }
 
+// 結果ページのパーサ（utils）も使うため、定義は utils に置く
+export { parseFinishTimeMs } from '@/utils/JRAPageParser';
+
 /**
  * コース種別の表記をレース種別に変換する
  *

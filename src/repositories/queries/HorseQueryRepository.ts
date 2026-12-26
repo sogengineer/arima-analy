@@ -160,7 +160,7 @@ function horsesTrackStatsAsOfQuery(horseIds: number[], beforeDate: string) {
     .compile();
 }
 
-function previousRacesAsOfQuery(horseIds: number[], beforeDate: string) {
+function recentRacesAsOfQuery(horseIds: number[], beforeDate: string) {
   return finishedEntriesAsOf(horseIds, beforeDate)
     .select([
       'e.horse_id',
@@ -425,33 +425,35 @@ export class HorseQueryRepository {
   }
 
   /**
-   * 複数馬の「前走」を as-of で取得
+   * 複数馬の近走を as-of で取得
    *
    * @remarks
-   * 指定日より前で最も新しい、着順が確定したレースを1件返す。
-   * ML の前走系特徴量に使用する。
+   * 指定日より前の、着順が確定したレースを新しい順に返す。
    *
    * @param horseIds - 馬IDの配列
    * @param beforeDate - as-of カットオフ日（YYYY-MM-DD）
-   * @returns 前走のMap（horseId → PreviousRaceRow）。前走が無い馬はキーを持たない
+   * @param limit - 1頭あたりの最大件数
+   * @returns 近走のMap（horseId → 新しい順の配列）。出走が無い馬はキーを持たない
    */
-  getPreviousRacesAsOf(horseIds: number[], beforeDate: string): Map<number, PreviousRaceRow> {
-    if (horseIds.length === 0) return new Map();
+  getRecentRacesAsOf(
+    horseIds: number[],
+    beforeDate: string,
+    limit: number
+  ): Map<number, PreviousRaceRow[]> {
+    const map = new Map<number, PreviousRaceRow[]>();
+    if (horseIds.length === 0) return map;
 
-    const rows = selectRows(this.db, previousRacesAsOfQuery(horseIds, beforeDate));
-
-    const map = new Map<number, PreviousRaceRow>();
-    for (const row of rows) {
-      // 日付降順なので最初に現れたものが前走
-      if (!map.has(row.horse_id)) {
-        map.set(row.horse_id, row);
-      }
+    for (const row of selectRows(this.db, recentRacesAsOfQuery(horseIds, beforeDate))) {
+      const runs = map.get(row.horse_id) ?? [];
+      if (runs.length >= limit) continue;
+      runs.push(row);
+      map.set(row.horse_id, runs);
     }
     return map;
   }
 }
 
-/** as-of で取得した前走レコード */
+/** as-of で取得した近走の1走 */
 export interface PreviousRaceRow {
   horse_id: number;
   race_date: string;

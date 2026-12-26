@@ -4,7 +4,7 @@
  * @remarks
  * 直接発行していた SQL を Kysely のクエリビルダへ組み替えても結果が変わらないことを固定する。
  * 特に as-of 系（`getHorseRaceResults` / `getHorsesRaceResultsBatch` /
- * `getHorsesCourseStatsAsOf` / `getHorsesTrackStatsAsOf` / `getPreviousRacesAsOf`）は
+ * `getHorsesCourseStatsAsOf` / `getHorsesTrackStatsAsOf` / `getRecentRacesAsOf`）は
  * **基準日より前だけ・同日は除外・着順が確定していない行は除外**という条件を、
  * 基準日ちょうどのレースと着順なしのエントリーを混ぜた固定データで確認する。
  */
@@ -473,10 +473,10 @@ describe('HorseQueryRepository.getHorsesTrackStatsAsOf', () => {
   });
 });
 
-describe('HorseQueryRepository.getPreviousRacesAsOf', () => {
+describe('HorseQueryRepository.getRecentRacesAsOf', () => {
   it('基準日より前で最も新しい着順確定レースを 1 件返す', () => {
-    const map = repository.getPreviousRacesAsOf([horseAId, horseBId], AS_OF);
-    expect(map.get(horseAId)).toMatchObject({
+    const map = repository.getRecentRacesAsOf([horseAId, horseBId], AS_OF, 1);
+    expect(map.get(horseAId)?.[0]).toMatchObject({
       horse_id: horseAId,
       race_date: '2024-09-01',
       distance: 1600,
@@ -488,29 +488,39 @@ describe('HorseQueryRepository.getPreviousRacesAsOf', () => {
       margin_seconds: 0.1,
       total_horses: 16
     });
-    expect(map.get(horseBId)?.race_date).toBe('2024-05-05');
+    expect(map.get(horseBId)?.[0].race_date).toBe('2024-05-05');
   });
 
   it('着順の無いレースは前走にしない', () => {
     // 2024-11-01 の出走は着順が無いので、その後の基準日でも 2024-09-01 が前走になる
-    expect(repository.getPreviousRacesAsOf([horseAId], '2024-12-01').get(horseAId)?.race_date).toBe(
+    expect(repository.getRecentRacesAsOf([horseAId], '2024-12-01', 1).get(horseAId)?.[0].race_date).toBe(
       '2024-09-01'
     );
   });
 
   it('基準日ちょうどのレースは前走にしない', () => {
-    expect(repository.getPreviousRacesAsOf([horseAId], AS_OF).get(horseAId)?.race_date).toBe(
+    expect(repository.getRecentRacesAsOf([horseAId], AS_OF, 1).get(horseAId)?.[0].race_date).toBe(
       '2024-09-01'
     );
-    expect(repository.getPreviousRacesAsOf([horseAId], '2025-01-01').get(horseAId)?.race_date).toBe(
+    expect(repository.getRecentRacesAsOf([horseAId], '2025-01-01', 1).get(horseAId)?.[0].race_date).toBe(
       AS_OF
     );
   });
 
   it('前走が無い馬はキーを持たない', () => {
-    const map = repository.getPreviousRacesAsOf([horseAId, horseCId], '2024-01-01');
+    const map = repository.getRecentRacesAsOf([horseAId, horseCId], '2024-01-01', 1);
     expect(map.has(horseAId)).toBe(false);
     expect(map.has(horseCId)).toBe(false);
-    expect(repository.getPreviousRacesAsOf([], AS_OF).size).toBe(0);
+    expect(repository.getRecentRacesAsOf([], AS_OF, 1).size).toBe(0);
+  });
+
+  it('上限の件数まで新しい順に返す', () => {
+    const dates = (limit: number) =>
+      repository.getRecentRacesAsOf([horseAId], AS_OF, limit).get(horseAId)?.map(r => r.race_date);
+    const all = dates(100) ?? [];
+
+    expect(all.length).toBeGreaterThan(2);
+    expect(all).toEqual([...all].sort().reverse());
+    expect(dates(2)).toEqual(all.slice(0, 2));
   });
 });

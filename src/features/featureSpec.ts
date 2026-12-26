@@ -19,6 +19,17 @@ export const ASSIGNED_WEIGHT_BASE = 55.0;
 /** 馬体重の基準（kg）— 標準偏差が0のときのフォールバック用 */
 export const HORSE_WEIGHT_BASE = 470;
 
+/** 騎手・調教師の勝率を寄せる先（出走の少ない人の偶然の高勝率を抑える） */
+export const SMOOTHING_PRIOR_WIN_RATE = 0.07;
+/** 寄せる強さ（この出走数ぶんの平均的な実績を足す） */
+export const SMOOTHING_PRIOR_RUNS = 20;
+/** 近走として見る走数 */
+export const RECENT_RUNS_LIMIT = 3;
+/** 着差の上限（秒）— 大敗の外れ値が平均を支配しないように抑える */
+export const MAX_MARGIN_SECONDS = 4;
+/** 着差の実績が無い馬の値（秒） */
+export const DEFAULT_RECENT_MARGIN_SECONDS = 1.3;
+
 /**
  * ML 特徴量
  *
@@ -107,6 +118,20 @@ export interface MLFeatures {
 
   // ---- ルールベース10要素（派生特徴・説明用） ----
   ruleScores: ScoreComponentsData;
+
+  // ---- 近走・関係者（as-of） ----
+  /** 騎手の勝率（平均へ寄せた値） */
+  jockeyWinRate: number;
+  /** 調教師の勝率（平均へ寄せた値） */
+  trainerWinRate: number;
+  /** 近走の着差（秒）の平均 */
+  recentMarginMean: number;
+  /** 近走の人気評価: log(人気別勝率 × 頭数) の平均。実績なしは0 */
+  recentMarketRating: number;
+  /** 開催年 − 生年 */
+  horseAge: number;
+  /** 走破タイムから推定した速さ（大きいほど速い）。記録なしは0 */
+  speedRating: number;
 }
 
 /** 1頭分の特徴量行 */
@@ -182,7 +207,13 @@ const FEATURE_SPECS: FeatureSpec[] = [
   { name: 'R:騎手能力', extract: f => f.ruleScores.jockeyScore / 100 },
   { name: 'R:馬場適性', extract: f => f.ruleScores.trackConditionScore / 100 },
   { name: 'R:枠順効果', extract: f => f.ruleScores.postPositionScore / 100 },
-  { name: 'R:調教師', extract: f => f.ruleScores.trainerScore / 100 }
+  { name: 'R:調教師', extract: f => f.ruleScores.trainerScore / 100 },
+  { name: '騎手勝率', extract: f => f.jockeyWinRate },
+  { name: '調教師勝率', extract: f => f.trainerWinRate },
+  { name: '近走着差平均', extract: f => f.recentMarginMean },
+  { name: '近走人気評価', extract: f => f.recentMarketRating },
+  { name: '馬齢', extract: f => f.horseAge },
+  { name: '走破タイム評価', extract: f => f.speedRating }
 ];
 
 /** 特徴量名（ベクトルと同じ順序） */
@@ -195,7 +226,7 @@ export const FEATURE_NAMES: string[] = FEATURE_SPECS.map(s => s.name);
  * 採用ゲート①のベースライン「市場情報のみで学習した同型モデル」が使う特徴量。
  * ここに挙げたもの **以外** をゼロにしたベクトルで学習すると、
  * 「人気別勝率の固定テーブル」ではなく「同じ市場情報をデータから学習したモデル」
- * をベースラインにできる（固定テーブル相手の勝利は自明なので意味が薄い）。
+ * をベースラインにできる（固定テーブルとの差には、表の値がデータに合うかどうかも混ざる）。
  */
 export const MARKET_FEATURE_NAMES: readonly string[] = [
   '人気',
@@ -215,8 +246,7 @@ export const MARKET_FEATURE_INDICES: readonly number[] = FEATURE_NAMES.map((n, i
  * 小モデルの特徴量名（市場系 + 少数の強い特徴）
  *
  * @remarks
- * 34次元の本体モデルは 227レース規模では次元過多で、較正テーブルが示すとおり
- * 自信過剰（予測50%超の帯で実績が大きく下回る）になる。そこで
+ * 特徴量を多く使うモデルは少データでは次元過多になりうる。そこで
  * **市場系6本 + 4本** の10次元だけを使う小モデルを同じ手続きで並走させ、
  * 「次元を削れば少データでも市場に追いつけるのか」を同じ表で読めるようにする。
  *
@@ -244,6 +274,27 @@ export const SMALL_MODEL_FEATURE_NAMES: readonly string[] = [
 /** 小モデル特徴量のベクトル内インデックス */
 export const SMALL_MODEL_FEATURE_INDICES: readonly number[] = FEATURE_NAMES.map((n, i) =>
   SMALL_MODEL_FEATURE_NAMES.includes(n) ? i : -1
+).filter(i => i >= 0);
+
+/**
+ * 人気を使わないMLの特徴量名（人気・オッズ・当日馬体重が出る前に分かるもの）
+ */
+export const ML_FEATURE_NAMES: readonly string[] = [
+  '騎手勝率',
+  '調教師勝率',
+  '近走着差平均',
+  '近走人気評価',
+  '馬齢',
+  '前走有無',
+  '前走着順相対',
+  '斤量相対',
+  'log前走間隔',
+  '走破タイム評価'
+];
+
+/** MLの特徴量のベクトル内インデックス */
+export const ML_FEATURE_INDICES: readonly number[] = FEATURE_NAMES.map((n, i) =>
+  ML_FEATURE_NAMES.includes(n) ? i : -1
 ).filter(i => i >= 0);
 
 /** 特徴量の次元数 */

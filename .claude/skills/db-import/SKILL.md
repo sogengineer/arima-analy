@@ -46,6 +46,18 @@ DBインポートして data/horse-extracted-data.json
 3. race-list スキルで確認
 4. score-calc スキルでレースIDを指定して分析
 
+## レース結果ページの取り込み
+
+MLの学習に使う過去のレース結果は、別のコマンドで入れます。
+
+```bash
+bun start fetch-results <YYYY-MM>       # 結果ページを data/results/ に保存
+bun start import-results data/results   # DBに取り込む
+```
+
+`fetch-results` は、JRAのサイトの迷惑にならない間隔・件数に抑えてあります。
+1日の上限に達したら、続きは翌日以降に取得してください。
+
 ## 蓄積状況の確認
 
 取り込み後の蓄積量・主要特徴量の欠損率は次のコマンドで確認できます。

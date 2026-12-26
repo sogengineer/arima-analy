@@ -13,7 +13,7 @@
 
 import { describe, it, expect } from 'bun:test';
 import type { MLFeatures, TrainingRace, TrainingSample } from '@/models/MachineLearningTypes';
-import { emptyRuleScores, FEATURE_DIMENSION } from '@/features/featureSpec';
+import { emptyRuleScores, FEATURE_DIMENSION, ML_FEATURE_INDICES } from '@/features/featureSpec';
 import {
   buildInnerFolds,
   DEFAULT_L2_CANDIDATES,
@@ -75,6 +75,12 @@ function featuresFor(marketProb: number, ruleZ: number): MLFeatures {
     ruleTotalScore: 0.5,
     ruleTotalZ: ruleZ,
     ruleTotalRankNorm: 0.5,
+    jockeyWinRate: 0.07,
+    trainerWinRate: 0.07,
+    recentMarginMean: 1.3,
+    recentMarketRating: 0,
+    horseAge: 4,
+    speedRating: 0,
     ruleScores: emptyRuleScores()
   };
 }
@@ -102,7 +108,9 @@ function buildRaces(count: number, horses = 8, seed = 7): TrainingRace[] {
     const samples: TrainingSample[] = field.map(h => {
       const pos = position.get(h.horseId) ?? horses;
       const vector = new Array<number>(FEATURE_DIMENSION).fill(0);
+      // 市場系の列とMLが使う列の両方に信号を入れる
       vector[0] = h.ability;
+      vector[ML_FEATURE_INDICES[0]] = h.ability;
       vector[1] = rand();
       vector[2] = 1 / horses;
       return {
@@ -265,9 +273,9 @@ describe('runWalkForwardValidation（少データ調整）', () => {
     const result = runWalkForwardValidation(buildRaces(90), { blocks: 4, minTrainRaces: 0 });
     const gate = result.gate;
 
-    expect(gate.beatsMarketLogLoss).toBe(gate.mlLogLoss < gate.marketLogLoss);
+    expect(gate.beatsMarketLogLoss).toBe(gate.finalLogLoss < gate.marketLogLoss);
     expect(gate.beatsMarketRanking).toBe(
-      gate.mlTop1 >= gate.marketTop1 || gate.mlBrier <= gate.marketBrier
+      gate.finalTop1 >= gate.marketTop1 || gate.finalBrier <= gate.marketBrier
     );
     expect(gate.passed).toBe(gate.beatsMarketLogLoss && gate.beatsMarketRanking);
     // ルールベース top-1 は残るが判定には入らない

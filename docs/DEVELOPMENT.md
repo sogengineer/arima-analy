@@ -23,7 +23,7 @@
 | パッケージマネージャ | bun |
 | データベース | SQLite (bun:sqlite) |
 | CLIフレームワーク | Commander.js |
-| 機械学習 | 自前実装のロジスティック回帰（src/models/LogisticRegression.ts） |
+| 機械学習 | 自前実装の条件付きロジット（src/models/ConditionalLogit.ts） |
 | 統計計算 | simple-statistics, ml-matrix |
 | テスト | bun test |
 | 静的解析 | Biome, TypeScript |

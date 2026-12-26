@@ -190,6 +190,40 @@ export class RaceAggregateRepository {
     })();
   }
 
+  /**
+   * その馬に、指定日の結果ページ由来のレース結果があるか
+   *
+   * @remarks
+   * 過去走由来の結果は、再取り込みで着順の訂正を反映するので含めない。
+   * 開催表記（kaisai_label）を入れるのは結果ページの取り込みだけなので、これで見分ける。
+   */
+  hasResultPageResult(
+    horseKey: Pick<EntryImportData, 'horseName' | 'sireName' | 'mareName' | 'jraHorseId'>,
+    raceDate: string
+  ): boolean {
+    const horse = this.getHorseByNameAndBloodline(
+      horseKey.horseName,
+      horseKey.sireName,
+      horseKey.mareName,
+      horseKey.jraHorseId
+    );
+    if (!horse) return false;
+
+    const found = selectRow(
+      this.db,
+      queryBuilder
+        .selectFrom('race_results as rr')
+        .innerJoin('race_entries as re', 're.id', 'rr.entry_id')
+        .innerJoin('races as r', 'r.id', 're.race_id')
+        .select('rr.id')
+        .where('re.horse_id', '=', horse.id)
+        .where('r.race_date', '=', raceDate)
+        .where('r.kaisai_label', 'is not', null)
+        .compile()
+    );
+    return found != null;
+  }
+
   // ============================================
   // マスタ操作（private）
   // ============================================

@@ -55,3 +55,11 @@ export function normalizedRanks(values: number[], descending: boolean): number[]
   });
   return ranks;
 }
+
+/** 開催年 − 生年。生年不明はレース内の分かる馬の平均（全馬不明は0） */
+export function raceHorseAges(raceDate: string, birthYears: (number | null)[]): number[] {
+  const raceYear = Number(raceDate.slice(0, 4));
+  const known = birthYears.filter(year => year != null).map(year => raceYear - year);
+  const fallback = mean(known);
+  return birthYears.map(year => (year == null ? fallback : raceYear - year));
+}

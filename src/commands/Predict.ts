@@ -6,23 +6,16 @@
  *
  * 旧実装は「馬の通算勝率をそのまま勝率とみなし、0.5 で頭打ちにする」という
  * レース文脈を無視した統計だったため廃止した。現在は:
- * - 単勝確率 = レース内 softmax（**合計100%**）
- * - 複勝確率 = 3着以内モデル（**合計300%** に較正）
+ * - 単勝確率 = 人気を使わないMLと市場確率を混ぜた最終確率（**合計100%**）
+ * - 複勝確率 = 単勝確率から Harville 式で計算（**合計300%**）
  * となり、推奨閾値もこの定義に合わせている。
  *
- * ## 予測時点と「妙味」の意味
- *
- * モデルは人気順位・単勝オッズを特徴量に持つため、**予測時点は発売締切直前**である
- * （締切前には使えない）。
- *
- * その結果、ここで表示する「妙味 = 単勝確率 − 市場暗黙確率」は
- * **市場と独立な評価の差ではなく、「市場の誤差」をモデルが推定した量** である。
- * 市場を情報源に取り込んだうえで、その偏りを補正した結果に過ぎない点に注意すること
- * （詳細は `docs/MODELS.md` と `src/features/FeatureBuilder.ts` の冒頭）。
+ * 人気もオッズも無いレースは ML だけで予測し、市場との比較は出さない。
  */
 
 import { DatabaseConnection } from '@/database/DatabaseConnection';
 import { RaceQueryRepository } from '@/repositories/queries/RaceQueryRepository';
+import { BLEND_RATIO_LABEL } from '@/models/FinalProbability';
 import { MachineLearningModel, type PredictionResult } from '@/models/MachineLearningModel';
 
 /** 馬券推奨の閾値（レース内正規化済み確率に対する基準） */
@@ -38,6 +31,14 @@ export const RECOMMENDATION_THRESHOLDS = {
 export interface PredictOptions {
   /** 対象レースID */
   race?: string;
+}
+
+/** 市場の情報が無いまま予測したことの断り */
+export const NO_MARKET_NOTICE = '人気・オッズが未発表のため、MLだけで予測';
+
+/** 人気もオッズも無いレースの予測か（市場の列は意味を持たない） */
+export function lacksMarket(predictions: PredictionResult[]): boolean {
+  return predictions[0]?.features.marketProbSource === 'uniform';
 }
 
 export class Predict {
@@ -84,8 +85,10 @@ export class Predict {
       }
 
       if (!this.ml.isTrained()) {
-        console.log('⚠️  学習データが不足しているため、市場の暗黙確率を表示します（全馬オッズありならオッズ、無ければ人気順位から算出）');
+        console.log('⚠️  学習データが不足しているため、市場の暗黙確率を表示します（全馬オッズありならオッズ、無ければ人気順位、どちらも無ければ一様）');
         console.log('   （確率を捏造せず、素直に市場のベースラインを出しています）\n');
+      } else if (lacksMarket(predictions)) {
+        console.log(`ℹ️  ${NO_MARKET_NOTICE}\n`);
       }
 
       this.displayPredictions(predictions);
@@ -113,24 +116,33 @@ export class Predict {
   private displayPredictions(predictions: PredictionResult[]): void {
     console.log('🎯 予測結果（単勝はレース内合計100%、複勝は合計300%）');
     console.log('='.repeat(76));
-    console.log('順位  馬名            単勝     複勝     市場     妙味');
+    console.log('順位  馬名            単勝     複勝     ML評価   市場     妙味');
     console.log('-'.repeat(76));
 
+    const noMarket = lacksMarket(predictions);
     predictions.forEach((pred, index) => {
       const rank = (index + 1).toString().padStart(2);
       const name = pred.horseName.padEnd(14);
       const win = `${(pred.winProbability * 100).toFixed(1).padStart(5)}%`;
       const show = `${(pred.showProbability * 100).toFixed(1).padStart(6)}%`;
-      const market = `${(pred.marketImpliedProb * 100).toFixed(1).padStart(6)}%`;
+      const ml =
+        pred.mlWinProbability === null
+          ? '-'.padStart(7)
+          : `${(pred.mlWinProbability * 100).toFixed(1).padStart(6)}%`;
       const edge = pred.winProbability - pred.marketImpliedProb;
-      const edgeStr = `${edge >= 0 ? '+' : ''}${(edge * 100).toFixed(1)}pt`.padStart(8);
+      const market = noMarket
+        ? '-'.padStart(7)
+        : `${(pred.marketImpliedProb * 100).toFixed(1).padStart(6)}%`;
+      const edgeStr = noMarket
+        ? '-'.padStart(8)
+        : `${edge >= 0 ? '+' : ''}${(edge * 100).toFixed(1)}pt`.padStart(8);
 
-      console.log(`${rank}位 ${name} ${win} ${show} ${market} ${edgeStr}`);
+      console.log(`${rank}位 ${name} ${win} ${show} ${ml} ${market} ${edgeStr}`);
     });
 
     console.log('');
-    console.log('※ 予測時点は「発売締切直前」（人気・オッズを特徴量に使うため）。');
-    console.log('   「妙味」は市場と独立な差ではなく、モデルが推定した **市場の誤差** です。');
+    if (noMarket || !this.ml.isTrained()) return;
+    console.log(`※ 最終確率は、人気を使わないMLと市場確率を混ぜたもの（${BLEND_RATIO_LABEL}）`);
     console.log('');
   }
 
@@ -148,20 +160,7 @@ export class Predict {
       );
     });
 
-    // 妙味馬: モデル確率が市場の暗黙確率を上回る馬
-    const valueHorses = predictions
-      .filter(p => p.winProbability - p.marketImpliedProb >= RECOMMENDATION_THRESHOLDS.valueEdge)
-      .slice(0, 3);
-
-    if (valueHorses.length > 0) {
-      console.log('\n🎲 市場より高く評価している馬（＝市場の誤差が大きいとモデルが見た馬）:');
-      valueHorses.forEach((pred, index) => {
-        const edge = (pred.winProbability - pred.marketImpliedProb) * 100;
-        console.log(`  ${index + 1}. ${pred.horseName}（市場比 +${edge.toFixed(1)}pt）`);
-      });
-    } else {
-      console.log('\n🎲 市場を明確に上回る評価の馬はありません');
-    }
+    if (!lacksMarket(predictions)) this.displayValueHorses(predictions);
 
     console.log('\n🎫 推奨馬券:');
     if (top.winProbability >= RECOMMENDATION_THRESHOLDS.win) {
@@ -179,8 +178,25 @@ export class Predict {
       );
     }
 
-    console.log('\n※ 確率は較正済みですが、採用可否は `arima ml --validate` の');
-    console.log('   採用ゲート（log loss が市場を下回るか）で判断してください。');
+    console.log('\n※ 確率の精度は `arima ml --validate` の採用ゲート（人気だけの予測との比較）で');
+    console.log('   確認してください。');
+  }
+
+  private displayValueHorses(predictions: PredictionResult[]): void {
+    // 妙味馬: モデル確率が市場の暗黙確率を上回る馬
+    const valueHorses = predictions
+      .filter(p => p.winProbability - p.marketImpliedProb >= RECOMMENDATION_THRESHOLDS.valueEdge)
+      .slice(0, 3);
+
+    if (valueHorses.length > 0) {
+      console.log('\n🎲 市場より高く評価している馬:');
+      valueHorses.forEach((pred, index) => {
+        const edge = (pred.winProbability - pred.marketImpliedProb) * 100;
+        console.log(`  ${index + 1}. ${pred.horseName}（市場比 +${edge.toFixed(1)}pt）`);
+      });
+    } else {
+      console.log('\n🎲 市場を明確に上回る評価の馬はありません');
+    }
   }
 
   close(): void {

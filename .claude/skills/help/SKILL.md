@@ -51,7 +51,9 @@ description: 有馬記念分析システムで利用可能なスキル一覧と�
 
 | コマンド | 説明 |
 |----------|------|
-| `bun start ml --race <id>` | 機械学習予測（LR＋RF） |
+| `bun start ml --race <id>` | 機械学習予測（MLと市場を4対6で混ぜる） |
+| `bun start fetch-results <YYYY-MM>` | 過去のレース結果ページを取得（MLの学習用） |
+| `bun start import-results data/results` | 取得した結果ページをDBに取り込む |
 | `bun start backtest` | 過去レースで予測精度を検証 |
 | `bun start optimize-weights` | 過去データから最適な重みを学習 |
 

@@ -199,8 +199,7 @@ export class Backtest {
    * 1. 勝ち馬 log loss が「市場特徴量のみモデル」を下回る
    * 2. top-1 が市場のみモデル以上、または Brier が市場のみモデル以下
    *
-   * 満たさない場合、`race-list` などの表示では **ルールベースを主** とし、
-   * ML確率は参考値として併記する（フォールバック方針）。
+   * 満たさない場合も印は最終確率で付け、ルールベースは理由の説明に使う。
    */
   runMlAdoptionGate(blocks = 5): void {
     const ml = new MachineLearningModel(this.db);
@@ -209,7 +208,7 @@ export class Backtest {
       ml.displayWalkForward(result);
 
       if (result.insufficientReason) {
-        console.log('\n  → データが揃うまでは race-list の表示はルールベースを主とすること');
+        console.log('\n  → データが揃うまでは採用ゲートを判定できない');
       }
     } finally {
       ml.close();

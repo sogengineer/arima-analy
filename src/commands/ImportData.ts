@@ -10,6 +10,7 @@ import { runAutoBacktest, runAutoOptimizeWeights } from './importData/autoReport
 import {
   calculateBirthYear,
   parseDistanceString,
+  parseFinishTimeMs,
   parseJapaneseDate,
   parseRaceType,
   parseTrackCondition
@@ -195,12 +196,21 @@ export class ImportData {
 
   private importPreviousRaces(horse: HorseData): void {
     if (!horse.previousRaces || horse.previousRaces.length === 0) return;
+    const horseKey = {
+      horseName: horse.basicInfo.name,
+      sireName: horse.bloodline.sire,
+      mareName: horse.bloodline.mare,
+      jraHorseId: horse.basicInfo.jraHorseId
+    };
 
     for (const prevRace of horse.previousRaces) {
       try {
+        const raceDate = parseJapaneseDate(prevRace.date);
+        // 結果ページのほうが詳しく、レース名では同日の同名レースを区別できないので飛ばす
+        if (this.raceAggregateRepo.hasResultPageResult(horseKey, raceDate)) continue;
+
         // 前走のレースを登録
         const { distance, raceType } = parseDistanceString(prevRace.distance);
-        const raceDate = parseJapaneseDate(prevRace.date);
 
         // 前走データはレース番号が不明なため、レース名でマッチング
         const { id: prevRaceId } = this.raceAggregateRepo.insertRace({
@@ -231,6 +241,7 @@ export class ImportData {
           finishPosition: Number(prevRace.place) || undefined,
           finishStatus: '完走',
           finishTime: prevRace.time,
+          finishTimeMs: parseFinishTimeMs(prevRace.time),
           margin: prevRace.margin
         });
 

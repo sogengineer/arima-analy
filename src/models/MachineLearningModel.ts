@@ -4,18 +4,18 @@
  * @remarks
  * ## 設計
  *
- * - **特徴量**: `FeatureBuilder` が組む as-of 特徴量（市場・馬体・通算・前走・レース内相対化 +
- *   ルールベース10要素の派生特徴）。ルールベースは廃止せず特徴量・説明・ベースラインとして使う。
- * - **モデル**: L2正則化ロジスティック回帰（特徴量標準化 + 収束判定）。
- *   - 単勝: レース内 softmax（conditional logit）で **和が1になる勝率**
- *   - 複勝: 3着以内の二値ロジスティック（レース内で和が3になるよう較正）
+ * - **特徴量**: `FeatureBuilder` が組む as-of 特徴量（市場・馬体・通算・前走・レース内相対化・
+ *   近走・騎手・調教師・馬齢 + ルールベース10要素の派生特徴）。ルールベースは廃止せず特徴量・説明・ベースラインとして使う。
+ * - **モデル**: 人気を使わないML（L2正則化つき条件付きロジット、特徴量標準化 + 収束判定）。
+ *   - 単勝: MLの勝率と市場確率を混ぜた最終確率（`FinalProbability`）
+ *   - 複勝: 専用モデルは持たず、最終の単勝確率から Harville 式で計算
+ *   - 人気もオッズも無いレースは ML だけで出す
  * - **評価**: `walkForwardValidate()` — 時系列ブロック・レース単位グルーピング・シャッフルなし。
  *   指標は log loss（主）/ Brier / top-1的中 / top-3再現 / Spearman / 実オッズ回収率。
  * - **リーク遮断**: 学習・評価とも各レースの `race_date` を as-of に渡す。
  *
  * ## 意図的にやらないこと
  * - 確率の捏造（旧実装の `rfProb = 0.5 + avg * 0.35` のような手作り式）はすべて削除した。
- *   RandomForest を使う場合も `predictProbability()` の実値のみを使う。
  * - `optimizeWeights()` は予測器ではなく **ルールベース重みの説明用射影** として残している
  *   （docs/MODELS.md 参照）。
  */
@@ -25,7 +25,7 @@ import { RaceQueryRepository } from '@/repositories/queries/RaceQueryRepository'
 import {
   FeatureBuilder,
   FEATURE_NAMES,
-  FEATURE_DIMENSION,
+  ML_FEATURE_NAMES,
   type RaceFeatureSet
 } from '@/features/FeatureBuilder';
 import type {
@@ -40,7 +40,9 @@ import type {
   WalkForwardResult
 } from './MachineLearningTypes';
 import { sumOf } from './MachineLearningMath';
-import { trainL2Logistic } from './LogisticRegression';
+import { ML_BASIS } from './ModelBasis';
+import { fitRaceModel, type RaceModel } from './RaceModel';
+import { tuneOnTrainWindow } from './HyperparameterSelection';
 import { evaluateRaces } from './RaceEvaluation';
 import {
   printCrossCheck,
@@ -49,9 +51,9 @@ import {
   printTrainingResults,
   printWalkForward
 } from './MachineLearningReport';
-import { predictFromMarket, predictWithModels, scoreRace } from './RaceScoring';
+import { predictFromMarket, predictWithModel, scoreRaceFinal } from './RaceScoring';
 import { runWalkForwardValidation } from './WalkForwardValidation';
-import { MIN_TRAINING_SAMPLES } from './MachineLearningConstants';
+import { MIN_TRAINING_RACES } from './MachineLearningConstants';
 import {
   buildFinishPositionMap,
   buildTrainingSamples,
@@ -68,7 +70,7 @@ import {
 
 export * from './MachineLearningTypes';
 export * from './MachineLearningMath';
-export * from './LogisticRegression';
+export { linearScore } from './ConditionalLogit';
 export * from './RaceEvaluation';
 export * from './RuleWeightProjection';
 export * from './HyperparameterSelection';
@@ -82,8 +84,7 @@ export class MachineLearningModel {
   private readonly featureBuilder: FeatureBuilder;
   private readonly ownsConnection: boolean;
 
-  private winModel: LogisticModel | null = null;
-  private showModel: LogisticModel | null = null;
+  private mlModel: RaceModel | null = null;
   private trained = false;
   /** 現在のモデルが学習から除外したレースID（除外なしなら undefined） */
   private trainedExcludeRaceId: number | undefined = undefined;
@@ -201,7 +202,7 @@ export class MachineLearningModel {
   // ----------------------------------------------------------
 
   /**
-   * 単勝・複勝モデルを学習
+   * 人気を使わないMLを学習
    *
    * @param options - 学習オプション（L2係数など）
    * @param excludeRaceId - 学習から除外するレースID。
@@ -217,22 +218,22 @@ export class MachineLearningModel {
     const samples = races.flatMap(r => r.samples);
     this.trainedExcludeRaceId = excludeRaceId;
 
-    if (samples.length < MIN_TRAINING_SAMPLES) {
+    // 勝ち馬のいないレースは学習で外れるので数えない
+    const winnerRaces = races.filter(r => r.samples.some(s => s.winLabel === 1)).length;
+    if (winnerRaces < MIN_TRAINING_RACES) {
       this.trained = false;
-      this.winModel = null;
-      this.showModel = null;
+      this.mlModel = null;
       this.modelStats = {
         trained: false,
         trainingRaces: races.length,
         trainingRunners: samples.length,
+        lambda: null,
         win: null,
-        show: null,
         featureImportance: [],
         inSample: null
       };
       console.log('⚠️  学習データが不足しています');
-      console.log(`   レース数: ${races.length} / 出走行: ${samples.length}`);
-      console.log(`   最低 ${MIN_TRAINING_SAMPLES} 出走行が必要です`);
+      console.log(`   勝ち馬の分かるレースが ${winnerRaces} 件 / 最低 ${MIN_TRAINING_RACES} 件必要`);
       return this.modelStats;
     }
 
@@ -240,26 +241,24 @@ export class MachineLearningModel {
     console.log(`   学習レース: ${races.length}件 / 出走行: ${samples.length}件`);
     console.log(`   1着: ${samples.filter(s => s.winLabel === 1).length}件`);
     console.log(`   複勝圏内: ${samples.filter(s => s.showLabel === 1).length}件`);
-    console.log(`   特徴量: ${FEATURE_DIMENSION}次元\n`);
+    console.log(`   特徴量: ${ML_FEATURE_NAMES.length}次元\n`);
 
-    const X = samples.map(s => s.vector);
-    const winModel = trainL2Logistic(X, samples.map(s => s.winLabel), options);
-    const showModel = trainL2Logistic(X, samples.map(s => s.showLabel), options);
-    this.winModel = winModel;
-    this.showModel = showModel;
+    // λ の指定が無ければ検証と同じ手順（学習窓の内側分割）で選ぶ
+    const lambda =
+      options.l2 ?? tuneOnTrainWindow(races, { basis: ML_BASIS, train: options }).lambda;
+    const model = fitRaceModel(races, ML_BASIS, { ...options, l2: lambda });
+    this.mlModel = model;
     this.trained = true;
 
-    const inSample = evaluateRaces(
-      races.map(r => scoreRace(r.samples, winModel, showModel))
-    );
+    const inSample = evaluateRaces(races.map(r => scoreRaceFinal(r.samples, model)));
 
     this.modelStats = {
       trained: true,
       trainingRaces: races.length,
       trainingRunners: samples.length,
-      win: this.winModel,
-      show: this.showModel,
-      featureImportance: this.computeFeatureImportance(this.winModel),
+      lambda,
+      win: model.win,
+      featureImportance: this.computeFeatureImportance(model.win),
       inSample
     };
 
@@ -310,7 +309,7 @@ export class MachineLearningModel {
    *
    * @param raceId - レースID
    * @param asOf - 評価基準日（省略時は当該レースの race_date）
-   * @returns 単勝確率の降順で並べた予測結果。モデル未学習時は空配列
+   * @returns 最終の単勝確率の降順で並べた予測結果。モデル未学習時は空配列
    */
   async predict(raceId: number, asOf?: string): Promise<PredictionResult[]> {
     // 現在のモデルが「このレースを除外して学習したもの」でなければ学習し直す。
@@ -324,16 +323,13 @@ export class MachineLearningModel {
     const set = this.featureBuilder.buildForRace(raceId, asOf);
     if (!set || set.rows.length === 0) return [];
 
-    const importance = this.modelStats?.featureImportance ?? [];
-
-    const winModel = this.winModel;
-    const showModel = this.showModel;
-    if (!winModel || !showModel) {
+    const model = this.mlModel;
+    if (!model) {
       // 未学習時は「市場の暗黙確率」をそのまま返す（捏造はしない）
-      return predictFromMarket(set.rows, importance);
+      return predictFromMarket(set.rows, this.modelStats?.featureImportance ?? []);
     }
 
-    return predictWithModels(set.rows, { win: winModel, show: showModel }, importance);
+    return predictWithModel(set.rows, model, this.computeFeatureImportance(model.win));
   }
 
   /** モデルが学習済みか */
@@ -455,6 +451,7 @@ export class MachineLearningModel {
 export {
   DEFAULT_L2,
   DEFAULT_MIN_TRAIN_RACES,
+  MIN_TRAINING_RACES,
   MIN_TRAINING_SAMPLES,
   MIN_WALK_FORWARD_RACES
 } from './MachineLearningConstants';

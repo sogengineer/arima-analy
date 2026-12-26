@@ -7,3 +7,4 @@ export { RaceQueryRepository } from './RaceQueryRepository';
 export { JockeyQueryRepository } from './JockeyQueryRepository';
 export { StatsQueryRepository } from './StatsQueryRepository';
 export { DataStatusQueryRepository } from './DataStatusQueryRepository';
+export { FinishTimeQueryRepository } from './FinishTimeQueryRepository';

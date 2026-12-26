@@ -10,6 +10,8 @@ export interface FetchOptions {
   timeout?: number;
   encoding?: string;
   createDirectory?: boolean;
+  /** 直前のリクエストから空ける間隔。既定の最小間隔より短くはならない */
+  minIntervalMs?: number;
 }
 
 export interface FetchResult {
@@ -20,6 +22,9 @@ export interface FetchResult {
   contentType?: string;
   encoding?: string;
   error?: string;
+  /** 200 以外が返ったときのステータスと Retry-After */
+  status?: number;
+  retryAfter?: string;
 }
 
 /** 1リクエストぶんの取得コンテキスト（レスポンス処理に持ち回る） */
@@ -30,7 +35,7 @@ interface FetchContext {
 }
 
 export class JRAFetcher {
-  private readonly defaultOptions: Required<Omit<FetchOptions, 'outputFile'>> = {
+  private readonly defaultOptions: Required<Omit<FetchOptions, 'outputFile' | 'minIntervalMs'>> = {
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     timeout: 30000,
     encoding: 'shift_jis',
@@ -49,9 +54,14 @@ export class JRAFetcher {
   private static readonly MIN_INTERVAL_MS = 2000;
   private static lastRequestAt = 0;
 
+  /** 次のリクエストまで待つミリ秒（0以下なら待たない） */
+  static waitMs(lastRequestAt: number, now: number, intervalMs = 0): number {
+    return lastRequestAt + Math.max(intervalMs, JRAFetcher.MIN_INTERVAL_MS) - now;
+  }
+
   /** 直前のリクエストから最小間隔が経過するまで待つ */
-  private static async throttle(): Promise<void> {
-    const wait = JRAFetcher.lastRequestAt + JRAFetcher.MIN_INTERVAL_MS - Date.now();
+  private static async throttle(intervalMs?: number): Promise<void> {
+    const wait = JRAFetcher.waitMs(JRAFetcher.lastRequestAt, Date.now(), intervalMs);
     if (wait > 0) {
       await new Promise(resolve => setTimeout(resolve, wait));
     }
@@ -93,6 +103,16 @@ export class JRAFetcher {
   }
 
   async fetchHTML(url: string, options: FetchOptions = {}): Promise<FetchResult> {
+    return this.send(url, options);
+  }
+
+  /** フォーム形式で POST する。URL の検証と間隔の決まりは GET と同じ */
+  async postForm(url: string, form: Record<string, string>, options: FetchOptions = {}): Promise<FetchResult> {
+    return this.send(url, options, new URLSearchParams(form).toString());
+  }
+
+  /** @param body あれば POST。リダイレクトは追わない */
+  private async send(url: string, options: FetchOptions, body?: string): Promise<FetchResult> {
     const opts = { ...this.defaultOptions, ...options };
 
     const validationError = JRAFetcher.validateUrl(url);
@@ -101,7 +121,7 @@ export class JRAFetcher {
     }
 
     // 公式サイトへの負荷を避けるため、全リクエストを最小間隔で直列化する
-    await JRAFetcher.throttle();
+    await JRAFetcher.throttle(opts.minIntervalMs);
 
     const context: FetchContext = {
       encoding: opts.encoding,
@@ -109,9 +129,21 @@ export class JRAFetcher {
       outputFile: options.outputFile
     };
 
+    const result = await this.request(url, opts, context, body);
+    // 応答が遅いときに続けて送らないよう、受け取り終えた時点から間隔を数える
+    JRAFetcher.lastRequestAt = Date.now();
+    return result;
+  }
+
+  private request(
+    url: string,
+    opts: { userAgent: string; timeout: number },
+    context: FetchContext,
+    body?: string
+  ): Promise<FetchResult> {
     return new Promise((resolve) => {
       const client = url.startsWith('https:') ? https : http;
-      const requestOptions = JRAFetcher.buildRequestOptions(opts.userAgent);
+      const requestOptions = JRAFetcher.buildRequestOptions(opts.userAgent, body);
 
       console.log(`🌐 JRAページを取得中: ${url}`);
 
@@ -137,15 +169,22 @@ export class JRAFetcher {
         });
       });
 
-      request.end();
+      request.end(body);
 
       console.log('⏳ HTML取得中...');
     });
   }
 
-  private static buildRequestOptions(userAgent: string): RequestOptions {
+  private static buildRequestOptions(userAgent: string, body?: string): RequestOptions {
+    const formHeaders =
+      body === undefined
+        ? {}
+        : {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Content-Length': Buffer.byteLength(body)
+          };
     return {
-      method: 'GET',
+      method: body === undefined ? 'GET' : 'POST',
       headers: {
         'User-Agent': userAgent,
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
@@ -153,7 +192,8 @@ export class JRAFetcher {
         'Accept-Encoding': 'gzip, deflate, br',
         'DNT': '1',
         'Connection': 'keep-alive',
-        'Upgrade-Insecure-Requests': '1'
+        'Upgrade-Insecure-Requests': '1',
+        ...formHeaders
       },
     };
   }
@@ -180,9 +220,12 @@ export class JRAFetcher {
     console.log(`🗜️ Content-Encoding: ${response.headers['content-encoding'] || 'none'}`);
 
     if (response.statusCode !== 200) {
+      response.resume(); // 本文を読み捨てて接続を残さない
       resolve({
         success: false,
-        error: `HTTPエラー: ${response.statusCode} ${response.statusMessage}`
+        error: `HTTPエラー: ${response.statusCode} ${response.statusMessage}`,
+        status: response.statusCode,
+        retryAfter: response.headers['retry-after']
       });
       return;
     }
