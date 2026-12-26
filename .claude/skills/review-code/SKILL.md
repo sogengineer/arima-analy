@@ -74,7 +74,7 @@ description: "有馬記念分析システム（Bun + TypeScript CLI）のコー�
 
 #### 2.4 マジックナンバー・固定語彙
 
-- [ ] スコアの重み・閾値・既定スコア・補正係数が `src/constants/` の定数になっているか（`src/constants/ScoringConstants.ts` / `DistanceConstants.ts` / `MLConstants.ts`）
+- [ ] スコアの重み・閾値・既定スコア・補正係数が `src/constants/` の定数になっているか（`src/constants/ScoringConstants.ts` / `DistanceConstants.ts` / `LongshotConstants.ts`）
 - [ ] ドメインの**固定語彙**（馬場状態 `良`/`稍重`/`重`/`不良`、レース種別 `芝`/`ダート`/`障害`、会場名、G1 レース名）がロジック中に配列リテラル・文字列リテラルで散らばっていないか。語彙集合は constants に置き、判定は名前の付いた述語にまとめる
 - [ ] ※ 定数が**どこに 1 箇所だけ定義されるか**という配置の正しさは review-arch 1.5 管轄。本項は「ロジック中に裸の数値・語彙が残っていないか」を見る（同一事象は review-arch 1.5 を優先し、本項は備考で相互参照する）
 

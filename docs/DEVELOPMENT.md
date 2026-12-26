@@ -23,7 +23,7 @@
 | パッケージマネージャ | bun |
 | データベース | SQLite (bun:sqlite) |
 | CLIフレームワーク | Commander.js |
-| 機械学習 | 自前実装の条件付きロジット（src/models/ConditionalLogit.ts） |
+| 機械学習 | 自前実装の条件付きロジット（src/models/ConditionalLogit.ts）とランダムフォレスト（src/models/RandomForest.ts） |
 | 統計計算 | simple-statistics, ml-matrix |
 | テスト | bun test |
 | 静的解析 | Biome, TypeScript |
@@ -43,13 +43,14 @@ arima/
 │   │   ├── AnalyzeTrack.ts         # 馬場分析
 │   │   ├── AnalyzeCourse.ts        # コース分析
 │   │   ├── CalculateScore.ts       # スコアリング
-│   │   ├── Predict.ts              # 統計予測
+│   │   ├── Predict.ts              # 1レースの予測と買い目の案
+│   │   ├── TrackLongshots.ts       # 穴馬候補の記録と成績
 │   │   ├── ImportData.ts           # データインポート
 │   │   └── ExtractData.ts          # データ抽出
 │   ├── constants/                  # 定数定義
 │   │   ├── ScoringConstants.ts     # スコア重み・着順スコア
 │   │   ├── DistanceConstants.ts    # 距離・期間閾値
-│   │   └── MLConstants.ts          # 機械学習パラメータ
+│   │   └── LongshotConstants.ts    # 穴馬候補の選び方と記録の決まり
 │   ├── database/
 │   │   ├── DatabaseConnection.ts   # 接続管理
 │   │   ├── QueryRunner.ts          # Kysely(組み立て) と bun:sqlite(実行) の橋渡し
@@ -81,7 +82,9 @@ arima/
 │   │       ├── ScoreAggregateRepository.ts
 │   │       └── EntryOddsAggregateRepository.ts
 │   ├── models/
-│   │   └── MachineLearningModel.ts # 機械学習モデル
+│   │   ├── MachineLearningModel.ts # 機械学習モデル
+│   │   ├── LongshotFinder.ts       # 穴馬候補の選び方
+│   │   └── RandomForest.ts         # 穴馬候補に使うランダムフォレスト
 │   ├── types/
 │   │   ├── HorseData.ts            # データ型定義
 │   │   ├── RepositoryTypes.ts      # リポジトリ型定義
