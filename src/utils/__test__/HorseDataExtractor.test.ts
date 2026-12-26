@@ -78,14 +78,14 @@ describe('HorseDataExtractor', () => {
       num: number,
       name: string,
       sexAge: string,
-      { trainer = '', past = '' }: { trainer?: string; past?: string } = {}
+      { horseCell = '', past = '' }: { horseCell?: string; past?: string } = {}
     ): string {
       return `<tr>
         <td class="waku"><img src="/waku/waku${num}.png" alt="枠"></td>
         <td class="num">${num}</td>
         <td class="horse">
           <div class="name"><a href="/horse/${num}">${name}</a></div>
-          ${trainer}
+          ${horseCell}
           <div class="odds"><span class="num"><strong>${num + 1}.5</strong></span>(${num}<span>番人気</span>)</div>
         </td>
         <td class="jockey">
@@ -140,6 +140,15 @@ describe('HorseDataExtractor', () => {
       return new HorseDataExtractor(buildHtml([row])).extractAll();
     }
 
+    it('性別・馬齢が馬の欄にあるページでも読む', () => {
+      const horseCell = '<p class="age">牝4/鹿</p>';
+
+      const { basicInfo } = extractOne(horseRow(1, '馬欄の馬', '', { horseCell })).data!.horses[0];
+
+      expect(basicInfo.sex).toBe('牝');
+      expect(basicInfo.age).toBe(4);
+    });
+
     it('性別・馬齢の欄が無いときは推測値で埋めず、警告を出す', () => {
       const result = extractOne(horseRow(1, '欄なし馬', ''));
 
@@ -150,9 +159,9 @@ describe('HorseDataExtractor', () => {
     });
 
     it('リンクの無い外国馬の調教師名を読み、所属は入れない', () => {
-      const trainer = '<p class="trainer">X.テストマン<span class="division">(本会外)</span></p>';
+      const horseCell = '<p class="trainer">X.テストマン<span class="division">(本会外)</span></p>';
 
-      const { basicInfo } = extractOne(horseRow(1, '外国馬', '牡4/鹿', { trainer })).data!.horses[0];
+      const { basicInfo } = extractOne(horseRow(1, '外国馬', '牡4/鹿', { horseCell })).data!.horses[0];
 
       expect(basicInfo.trainerName).toBe('X.テストマン');
       expect(basicInfo.trainerDivision).toBeUndefined();
