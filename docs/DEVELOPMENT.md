@@ -194,12 +194,14 @@ bun fetch-and-extract https://www.jra.go.jp/JRADB/accessD.html?CNAME=pw01sde1012
 // 馬の基本情報
 interface HorseBasicInfo {
   name: string;
-  age: number;
-  sex: '牡' | '牝' | '騸';
-  coatColor: string;
-  owner: string;
-  breeder: string;
-  trainer: string;
+  jraHorseId?: string;       // 血統登録番号
+  age?: number;              // 読めなければ undefined（推測値を入れない）
+  sex?: '牡' | '牝' | '騸';   // 同上
+  color: string;
+  ownerName: string;
+  breederName: string;
+  trainerName: string;
+  trainerDivision?: '美浦' | '栗東';
 }
 
 // 血統情報
