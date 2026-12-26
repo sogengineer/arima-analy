@@ -11,6 +11,7 @@ import { Predict } from './commands/Predict';
 import { Backtest } from './commands/Backtest';
 import { ImportData } from './commands/ImportData';
 import { ImportResults } from './commands/ImportResults';
+import { FetchResults } from './commands/FetchResults';
 import { ExtractData } from './commands/ExtractData';
 import { RebuildStats } from './commands/RebuildStats';
 
@@ -239,6 +240,15 @@ program
   .action(async (file: string) => {
     const command = new ImportData();
     await command.importExtractedJSON(file);
+  });
+
+program
+  .command('fetch-results')
+  .description('JRAのレース結果ページを月単位で取得して data/results に保存（間隔10秒以上・日本時間の1日30件まで）')
+  .argument('<month>', '対象の月（YYYY-MM）')
+  .option('-l, --limit <number>', 'この実行で送るリクエストの上限（1日の残りまで）')
+  .action(async (month: string, options: { limit?: string }) => {
+    await new FetchResults().execute(month, options.limit);
   });
 
 program
