@@ -1,6 +1,7 @@
 /**
  * 集計・分析用テーブルの Kysely 行型
- * （bloodline_stats / horse_course_stats / horse_track_stats / jockey_trainer_stats / horse_scores）
+ * （bloodline_stats / horse_course_stats / horse_track_stats / jockey_trainer_stats / horse_scores /
+ * longshot_records）
  *
  * @remarks
  * `src/database/schema.sql` を正として手書きする。
@@ -96,6 +97,22 @@ export interface HorseScoresTable {
   created_at: Generated<string>;
 }
 
+/**
+ * 穴馬候補の評価の記録
+ *
+ * @remarks
+ * `horse_scores` は採点のたびに上書きされる。こちらは結果を取り込んだあとに書き換えないことが目的なので分ける。
+ */
+export interface LongshotRecordsTable {
+  id: Generated<number>;
+  entry_id: number;
+  popularity: number;
+  top_share: number;
+  is_candidate: number;
+  before_result: number;
+  created_at: Generated<string>;
+}
+
 export const BLOODLINE_STATS_COLUMNS: ColumnNames<BloodlineStatsTable> = {
   id: { nullable: false, generated: 'default' },
   sire_id: { nullable: false, generated: 'no' },
@@ -167,5 +184,15 @@ export const HORSE_SCORES_COLUMNS: ColumnNames<HorseScoresTable> = {
   trainer_score: { nullable: false, generated: 'default' },
   post_position_score: { nullable: false, generated: 'default' },
   total_score: { nullable: false, generated: 'default' },
+  created_at: { nullable: false, generated: 'default' }
+};
+
+export const LONGSHOT_RECORDS_COLUMNS: ColumnNames<LongshotRecordsTable> = {
+  id: { nullable: false, generated: 'default' },
+  entry_id: { nullable: false, generated: 'no' },
+  popularity: { nullable: false, generated: 'no' },
+  top_share: { nullable: false, generated: 'no' },
+  is_candidate: { nullable: false, generated: 'no' },
+  before_result: { nullable: false, generated: 'no' },
   created_at: { nullable: false, generated: 'default' }
 };

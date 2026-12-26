@@ -196,6 +196,7 @@ export class RaceAggregateRepository {
    * @remarks
    * 過去走由来の結果は、再取り込みで着順の訂正を反映するので含めない。
    * 開催表記（kaisai_label）を入れるのは結果ページの取り込みだけなので、これで見分ける。
+   * 開催表記が入るのは全頭を読めた結果ページだけで、読めない馬がいたレースは false になる。
    */
   hasResultPageResult(
     horseKey: Pick<EntryImportData, 'horseName' | 'sireName' | 'mareName' | 'jraHorseId'>,
