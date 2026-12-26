@@ -11,12 +11,16 @@
  * となり、推奨閾値もこの定義に合わせている。
  *
  * 人気もオッズも無いレースは ML だけで予測し、市場との比較は出さない。
+ * 穴馬候補は印・買い目とは別の欄に出し、結果を取り込む前の評価を記録する。
  */
 
 import { DatabaseConnection } from '@/database/DatabaseConnection';
 import { RaceQueryRepository } from '@/repositories/queries/RaceQueryRepository';
 import { BLEND_RATIO_LABEL } from '@/models/FinalProbability';
 import { MachineLearningModel, type PredictionResult } from '@/models/MachineLearningModel';
+import { LongshotRecordAggregateRepository } from '@/repositories/aggregates/LongshotRecordAggregateRepository';
+import { displayLongshotFailure, displayLongshotPicks } from './longshots/display';
+import { recordPrediction } from './longshots/recording';
 
 /** 馬券推奨の閾値（レース内正規化済み確率に対する基準） */
 export const RECOMMENDATION_THRESHOLDS = {
@@ -45,17 +49,20 @@ export class Predict {
   private readonly connection: DatabaseConnection | null;
   private readonly raceRepo: RaceQueryRepository;
   private readonly ml: MachineLearningModel;
+  private readonly recordRepo: LongshotRecordAggregateRepository;
 
   constructor(externalDb?: ReturnType<DatabaseConnection['getConnection']>) {
     if (externalDb) {
       this.connection = null;
       this.raceRepo = new RaceQueryRepository(externalDb);
       this.ml = new MachineLearningModel(externalDb);
+      this.recordRepo = new LongshotRecordAggregateRepository(externalDb);
     } else {
       this.connection = new DatabaseConnection();
       const db = this.connection.getConnection();
       this.raceRepo = new RaceQueryRepository(db);
       this.ml = new MachineLearningModel(db);
+      this.recordRepo = new LongshotRecordAggregateRepository(db);
     }
   }
 
@@ -93,10 +100,26 @@ export class Predict {
 
       this.displayPredictions(predictions);
       this.suggestBettingStrategy(predictions);
+      this.showLongshots(race);
     } catch (error) {
       console.error('❌ 予測に失敗:', error);
     } finally {
       this.close();
+    }
+  }
+
+  /** 失敗しても、ここまでの予測の表示は残す */
+  private showLongshots(race: { id: number; race_date: string }): void {
+    try {
+      const result = this.ml.rateLongshots(race.id);
+      if (!result) return;
+      const repositories = { raceRepo: this.raceRepo, recordRepo: this.recordRepo };
+      const outcome = result.available
+        ? recordPrediction(repositories, race, result.ratings)
+        : null;
+      displayLongshotPicks(result, outcome);
+    } catch (error) {
+      displayLongshotFailure(error);
     }
   }
 
@@ -115,13 +138,14 @@ export class Predict {
 
   private displayPredictions(predictions: PredictionResult[]): void {
     console.log('🎯 予測結果（単勝はレース内合計100%、複勝は合計300%）');
-    console.log('='.repeat(76));
-    console.log('順位  馬名            単勝     複勝     ML評価   市場     妙味');
-    console.log('-'.repeat(76));
+    console.log('='.repeat(81));
+    console.log('順位 馬番 馬名            単勝     複勝     ML評価   市場     妙味');
+    console.log('-'.repeat(81));
 
     const noMarket = lacksMarket(predictions);
     predictions.forEach((pred, index) => {
       const rank = (index + 1).toString().padStart(2);
+      const num = (pred.horseNumber?.toString() ?? '--').padStart(3).padEnd(4);
       const name = pred.horseName.padEnd(14);
       const win = `${(pred.winProbability * 100).toFixed(1).padStart(5)}%`;
       const show = `${(pred.showProbability * 100).toFixed(1).padStart(6)}%`;
@@ -137,7 +161,7 @@ export class Predict {
         ? '-'.padStart(8)
         : `${edge >= 0 ? '+' : ''}${(edge * 100).toFixed(1)}pt`.padStart(8);
 
-      console.log(`${rank}位 ${name} ${win} ${show} ${ml} ${market} ${edgeStr}`);
+      console.log(`${rank}位 ${num} ${name} ${win} ${show} ${ml} ${market} ${edgeStr}`);
     });
 
     console.log('');
