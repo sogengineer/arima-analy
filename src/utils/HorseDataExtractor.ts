@@ -13,7 +13,7 @@ import type {
 } from '@/types/HorseData';
 import { calculateFrameNumber } from '@/constants/ScoringConstants';
 import { parseRaceHeader, parseCourseType } from './JRAPageParser';
-import { normalizeSex, parsePreviousRaces } from './HorseDataFields';
+import { parsePreviousRaces, parseSexAge, parseTrainerName } from './HorseDataFields';
 import { formatExtractedRaceData } from './HorseDataFormatter';
 
 export class HorseDataExtractor {
@@ -78,7 +78,7 @@ export class HorseDataExtractor {
       const pastRacesData = match[5]; // 前走データ部分
 
       try {
-        const basicInfo = this.parseBasicInfo(horseData);
+        const basicInfo = this.parseBasicInfo(horseData, jockeyData);
         const bloodline = options.includeBloodline === false ? this.getEmptyBloodline() : this.parseBloodline(horseData);
         const jockey = this.parseJockeyInfo(jockeyData);
         const raceInfo = this.parseRaceInfo_Horse(horseData, wakuData, horseNumber, jockey.weight, totalHorses);
@@ -103,7 +103,7 @@ export class HorseDataExtractor {
     return horses;
   }
 
-  private parseBasicInfo(horseData: string): HorseBasicInfo {
+  private parseBasicInfo(horseData: string, jockeyData: string): HorseBasicInfo {
     const nameMatch = horseData.match(/<div class="name">.*?<a.*?>(.*?)<\/a><\/div>/);
     const name = nameMatch ? nameMatch[1].trim() : '';
 
@@ -116,18 +116,12 @@ export class HorseDataExtractor {
     const breederMatch = horseData.match(/<p class="breeder">(.*?)<\/p>/);
     const breederName = breederMatch ? breederMatch[1].trim() : '';
 
-    const trainerMatch = horseData.match(/<p class="trainer">.*?<a[^>]*>(.*?)<\/a>/);
-    const trainerName = trainerMatch ? trainerMatch[1].trim() : '';
+    // DB の CHECK 制約に合わない所属（本会外など）は渡さない
+    const division = horseData.match(/<span class="division">\((.*?)\)<\/span>/)?.[1].trim();
+    const trainerDivision = division === '美浦' || division === '栗東' ? division : undefined;
 
-    const divisionMatch = horseData.match(/<span class="division">\((.*?)\)<\/span>/);
-    const trainerDivision = divisionMatch ? divisionMatch[1].trim() as '美浦' | '栗東' : undefined;
-
-    // 性別・年齢（例: "牡3" "牝4" "セ5"）。class="age" ブロックを優先し、
-    // 見つからない場合は馬データ全体から検索。取得できなければ従来のデフォルト値
-    const ageBlockMatch = horseData.match(/<p class="age">(.*?)<\/p>/);
-    const ageSexMatch = (ageBlockMatch ? ageBlockMatch[1] : horseData).match(/(牡|牝|せん|セン|セ|騸)\s*(\d{1,2})/);
-    const sex = normalizeSex(ageSexMatch?.[1]);
-    const age = ageSexMatch ? Number.parseInt(ageSexMatch[2], 10) : 2;
+    // 性別・馬齢は実際のページでは騎手の欄にある
+    const { sex, age } = parseSexAge(horseData + jockeyData);
 
     return {
       name,
@@ -137,7 +131,7 @@ export class HorseDataExtractor {
       color: '',
       ownerName,
       breederName,
-      trainerName,
+      trainerName: parseTrainerName(horseData),
       trainerDivision
     };
   }
@@ -369,6 +363,9 @@ export class HorseDataExtractor {
       }
       if (horse.raceInfo.winOdds == null) {
         warnings.push(`${horse.basicInfo.name}: オッズが取得できませんでした`);
+      }
+      if (horse.basicInfo.sex == null || horse.basicInfo.age == null) {
+        warnings.push(`${horse.basicInfo.name}: 性別・馬齢が取得できませんでした`);
       }
     });
 

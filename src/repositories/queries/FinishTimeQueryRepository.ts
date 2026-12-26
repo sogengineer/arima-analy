@@ -22,6 +22,7 @@ function finishTimesQuery(sinceDate: string, beforeDate: string) {
     .selectFrom('race_results')
     .innerJoin('race_entries', 'race_entries.id', 'race_results.entry_id')
     .innerJoin('races', 'races.id', 'race_entries.race_id')
+    .innerJoin('venues', 'venues.id', 'races.venue_id')
     .select([
       'races.id as race_id',
       'races.race_date',
@@ -34,6 +35,8 @@ function finishTimesQuery(sinceDate: string, beforeDate: string) {
       eb.ref('race_results.finish_position').$notNull().as('finish_position'),
       eb.ref('race_results.finish_time_ms').$notNull().as('finish_time_ms')
     ])
+    // 海外・地方はコースも馬場も違い、出馬表の過去走からは一部の馬の時計しか入らないので、速さを比べられない
+    .where('venues.region', 'is not', null)
     .where('race_results.finish_position', 'is not', null)
     .where('race_results.finish_time_ms', 'is not', null)
     .where('races.race_date', '>=', sinceDate)

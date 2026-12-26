@@ -8,7 +8,7 @@
 import type { JRAResultPage, JRAResultRace, JRAResultRunner } from '@/types/JRAPage';
 import type { ResultImportData } from '@/types/HorseData';
 import { parseFinishTimeMs, parseRaceHeader, stripTags } from './JRAPageParser';
-import { normalizeSex } from './HorseDataFields';
+import { normalizeSex, personName } from './HorseDataFields';
 
 /** レース内の全馬に共通する値 */
 interface RaceContext {
@@ -151,19 +151,4 @@ function cellOf(row: string, className: string): string {
 
 function textOf(row: string, className: string): string {
   return stripTags(cellOf(row, className));
-}
-
-/**
- * 騎手名・調教師名
- *
- * @remarks
- * 出馬表の抽出は前後の空白を落とすだけなので、`stripTags` のように空白をまとめない
- * （表記が違うと同じ人が別人として登録される）。先頭の減量記号は外す。
- */
-function personName(cell: string): string {
-  return cell
-    .replace(/<span[^>]*class="mark[^"]*"[^>]*>[^<]*<\/span>/g, '')
-    .replace(/<[^>]*>/g, '')
-    .trim()
-    .replace(/^[▲△☆◇★]\s*/, '');
 }

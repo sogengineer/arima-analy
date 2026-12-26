@@ -74,20 +74,26 @@ describe('HorseDataExtractor', () => {
 
   describe('extractAll（HTMLからの抽出）', () => {
     /** JRA出馬表のマークアップを模した馬1頭ぶんの行を生成 */
-    function horseRow(num: number, name: string, sexAge: string): string {
+    function horseRow(
+      num: number,
+      name: string,
+      sexAge: string,
+      { trainer = '', past = '' }: { trainer?: string; past?: string } = {}
+    ): string {
       return `<tr>
         <td class="waku"><img src="/waku/waku${num}.png" alt="枠"></td>
         <td class="num">${num}</td>
         <td class="horse">
           <div class="name"><a href="/horse/${num}">${name}</a></div>
-          <p class="age">${sexAge}</p>
+          ${trainer}
           <div class="odds"><span class="num"><strong>${num + 1}.5</strong></span>(${num}<span>番人気</span>)</div>
         </td>
         <td class="jockey">
-          <p class="jockey"><a href="/jockey/${num}">騎手${num}</a></p>
+          ${sexAge ? `<p class="age">${sexAge}</p>` : ''}
           <p class="weight">57.0<span>kg</span></p>
+          <p class="jockey"><a href="/jockey/${num}">騎手${num}</a></p>
         </td>
-        <td class="past p1"></td>
+        <td class="past p1">${past}</td>
       </tr>`;
     }
 
@@ -111,11 +117,11 @@ describe('HorseDataExtractor', () => {
 
     it('性別・年齢・斤量が抽出される', () => {
       const rows = [
-        horseRow(1, 'テスト馬A', '牝4'),
-        horseRow(2, 'テスト馬B', 'セ6'),
-        horseRow(3, 'テスト馬C', '牡3'),
-        // 結果ページの騸馬の表記
-        horseRow(4, 'テスト馬D', 'せん5'),
+        horseRow(1, 'テスト馬A', '牝4/鹿'),
+        horseRow(2, 'テスト馬B', 'セ6/芦'),
+        horseRow(3, 'テスト馬C', '牡3/黒鹿'),
+        // 実際の出馬表・結果ページの騸馬の表記
+        horseRow(4, 'テスト馬D', 'せん5/栗'),
       ];
       const extractor = new HorseDataExtractor(buildHtml(rows));
 
@@ -130,6 +136,43 @@ describe('HorseDataExtractor', () => {
       expect(horses.map(h => h.raceInfo.frameNumber)).toEqual([1, 2, 3, 4]);
     });
 
+    function extractOne(row: string) {
+      return new HorseDataExtractor(buildHtml([row])).extractAll();
+    }
+
+    it('性別・馬齢の欄が無いときは推測値で埋めず、警告を出す', () => {
+      const result = extractOne(horseRow(1, '欄なし馬', ''));
+
+      const { basicInfo } = result.data!.horses[0];
+      expect(basicInfo.sex).toBeUndefined();
+      expect(basicInfo.age).toBeUndefined();
+      expect(result.warnings).toContain('欄なし馬: 性別・馬齢が取得できませんでした');
+    });
+
+    it('リンクの無い外国馬の調教師名を読み、所属は入れない', () => {
+      const trainer = '<p class="trainer">X.テストマン<span class="division">(本会外)</span></p>';
+
+      const { basicInfo } = extractOne(horseRow(1, '外国馬', '牡4/鹿', { trainer })).data!.horses[0];
+
+      expect(basicInfo.trainerName).toBe('X.テストマン');
+      expect(basicInfo.trainerDivision).toBeUndefined();
+    });
+
+    it('過去走の海外レース（リンク無し・人気なし）と、減量記号つきの騎手を読む', () => {
+      const past = `
+        <div class="date">2025年10月5日</div>
+        <div class="rc">仏</div>
+        <div class="name">架空大賞</div>
+        <div class="num"><span class="max">16<span>頭</span></span></div>
+        <div class="jockey"><span title="2kg減量" class="mark jockey">◇</span>架空 騎手</div>`;
+
+      const [race] = extractOne(horseRow(1, '遠征馬', '牡4/鹿', { past })).data!.horses[0].previousRaces;
+
+      expect(race.raceName).toBe('架空大賞');
+      expect(race.popularity).toBeUndefined();
+      expect(race.jockey).toBe('架空 騎手');
+    });
+
     describe('欠損の表現（M4）', () => {
       /** オッズ・人気ブロックを持たない行 */
       function horseRowWithoutOdds(num: number, name: string): string {
@@ -138,9 +181,9 @@ describe('HorseDataExtractor', () => {
           <td class="num">${num}</td>
           <td class="horse">
             <div class="name"><a href="/horse/${num}">${name}</a></div>
-            <p class="age">牡4</p>
           </td>
           <td class="jockey">
+            <p class="age">牡4/鹿</p>
             <p class="jockey"><a href="/jockey/${num}">騎手${num}</a></p>
             <p class="weight">57.0<span>kg</span></p>
           </td>
@@ -179,11 +222,11 @@ describe('HorseDataExtractor', () => {
           <td class="num">${num}</td>
           <td class="horse">
             <div class="name"><a href="/horse/${num}">${name}</a></div>
-            <p class="age">牡4</p>
             <div class="odds"><span class="num"><strong>3.5</strong></span>(1<span>番人気</span>)</div>
             <div class="cell result">(${record})</div>
           </td>
           <td class="jockey">
+            <p class="age">牡4/鹿</p>
             <p class="jockey"><a href="/jockey/${num}">騎手${num}</a></p>
             <p class="weight">57.0<span>kg</span></p>
           </td>
