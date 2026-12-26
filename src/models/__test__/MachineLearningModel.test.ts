@@ -218,7 +218,8 @@ describe('evaluateRaces', () => {
       winLabel: i === winnerIndex ? 1 : 0,
       showLabel: i < 3 ? 1 : 0,
       finishPosition: i === winnerIndex ? 1 : i + 2,
-      payoutWinOdds: 3.0
+      payoutWinOdds: 3.0,
+      popularity: null
     })),
     winProbs,
     showProbs: winProbs.map(p => Math.min(1, p * 3))

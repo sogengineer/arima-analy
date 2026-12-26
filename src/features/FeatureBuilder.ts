@@ -80,6 +80,8 @@ export {
   SMALL_MODEL_FEATURE_INDICES,
   ML_FEATURE_NAMES,
   ML_FEATURE_INDICES,
+  LONGSHOT_FEATURE_NAMES,
+  LONGSHOT_FEATURE_INDICES,
   FEATURE_DIMENSION,
   toVector,
   type MLFeatures,
@@ -141,6 +143,7 @@ export class FeatureBuilder {
       venue: race.venue_name,
       asOf: cutoff,
       marketProbSource: context.marketProbSource,
+      fieldSize: context.fieldSize,
       rows: entries.map((entry, i) => buildHorseFeatureRow(entry, i, context))
     };
   }

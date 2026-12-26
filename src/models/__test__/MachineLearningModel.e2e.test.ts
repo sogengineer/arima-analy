@@ -13,6 +13,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
+import { LONGSHOT_POLICY } from '@/constants/LongshotConstants';
 import { createTestDb, type TestDatabase } from '@/test/helpers/testDb';
 import { seedSyntheticRaces } from '@/test/helpers/syntheticRaces';
 import {
@@ -223,6 +224,38 @@ describe('MachineLearningModel E2E（合成データ）', () => {
       expect(top.features.ruleScores).toBeDefined();
       expect(top.features.ruleScores.recentPerformanceScore).toBeGreaterThanOrEqual(0);
       expect(top.ruleTotalScore).toBeGreaterThanOrEqual(0);
+    });
+  });
+
+  describe('rateLongshots', () => {
+    it('predict のあとでも単独でも同じ評価になる', async () => {
+      const horsesPerRace = 8;
+      const racesPerDay = 12;
+      const { raceIds } = seedSyntheticRaces(testDb, {
+        races: LONGSHOT_POLICY.minTrainingRaces + racesPerDay,
+        horsesPerRace,
+        racesPerDay,
+        // 既定の頭数だと1頭が数百走し、特徴量の計算に時間がかかる
+        horsePool: 400,
+        marketShape: 'resultPageOnly',
+        seed: 23
+      });
+      const raceId = raceIds[raceIds.length - 1];
+      const alone = new MachineLearningModel(testDb.db).rateLongshots(raceId);
+      ml = new MachineLearningModel(testDb.db);
+      await ml.predict(raceId);
+
+      expect(ml.rateLongshots(raceId)).toEqual(alone);
+      expect(alone?.available).toBe(true);
+      expect(alone?.available && alone.ratings.length).toBe(
+        horsesPerRace - LONGSHOT_POLICY.minPopularity + 1
+      );
+    }, 60_000);
+
+    it('レースが無ければ null', () => {
+      ml = new MachineLearningModel(testDb.db);
+
+      expect(ml.rateLongshots(1)).toBeNull();
     });
   });
 

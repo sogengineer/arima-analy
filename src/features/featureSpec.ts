@@ -144,6 +144,8 @@ export interface HorseFeatureRow {
   vector: number[];
   /** 払戻計算用の確定オッズ（final_win_odds ?? win_odds）。特徴量には使わない */
   payoutWinOdds: number | null;
+  /** 1以上の人気順位。人気薄かどうかの判定にだけ使い、`vector` には入れない */
+  popularity: number | null;
 }
 
 /** レース単位の特徴量セット */
@@ -156,6 +158,8 @@ export interface RaceFeatureSet {
   asOf: string;
   /** 市場暗黙勝率の算出元（オッズ / 人気順位 / 一様） */
   marketProbSource: MarketProbSource;
+  /** 登録頭数（無ければ出走行の数） */
+  fieldSize: number;
   rows: HorseFeatureRow[];
 }
 
@@ -295,6 +299,19 @@ export const ML_FEATURE_NAMES: readonly string[] = [
 /** MLの特徴量のベクトル内インデックス */
 export const ML_FEATURE_INDICES: readonly number[] = FEATURE_NAMES.map((n, i) =>
   ML_FEATURE_NAMES.includes(n) ? i : -1
+).filter(i => i >= 0);
+
+/** 10要素の内訳と重なる、ルールの総合点の特徴量名 */
+const RULE_TOTAL_FEATURE_NAMES: readonly string[] = ['ルール総合', 'ルール総合z', 'ルール総合順位'];
+
+/** 穴馬候補の特徴量名。「人気の割に」を測るので市場系は使わない */
+export const LONGSHOT_FEATURE_NAMES: readonly string[] = FEATURE_NAMES.filter(
+  name => !MARKET_FEATURE_NAMES.includes(name) && !RULE_TOTAL_FEATURE_NAMES.includes(name)
+);
+
+/** 穴馬候補の特徴量のベクトル内インデックス */
+export const LONGSHOT_FEATURE_INDICES: readonly number[] = FEATURE_NAMES.map((n, i) =>
+  LONGSHOT_FEATURE_NAMES.includes(n) ? i : -1
 ).filter(i => i >= 0);
 
 /** 特徴量の次元数 */

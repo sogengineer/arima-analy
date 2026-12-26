@@ -67,6 +67,7 @@ import {
   RULE_FEATURE_NAMES,
   type WeightComparison
 } from './RuleWeightProjection';
+import { LongshotFinder, type LongshotResult } from './LongshotFinder';
 
 export * from './MachineLearningTypes';
 export * from './MachineLearningMath';
@@ -74,6 +75,7 @@ export { linearScore } from './ConditionalLogit';
 export * from './RaceEvaluation';
 export * from './RuleWeightProjection';
 export * from './HyperparameterSelection';
+export * from './LongshotFinder';
 // ============================================================
 // モデル本体
 // ============================================================
@@ -89,6 +91,7 @@ export class MachineLearningModel {
   /** 現在のモデルが学習から除外したレースID（除外なしなら undefined） */
   private trainedExcludeRaceId: number | undefined = undefined;
   private modelStats: ModelStats | null = null;
+  private longshotFinder: LongshotFinder | null = null;
 
   /** 学習済み重み（説明用射影。予測には使わない） */
   private learnedWeights: number[] | null = null;
@@ -137,12 +140,8 @@ export class MachineLearningModel {
     return { features, labels, horseIds, races };
   }
 
-  /**
-   * 結果が確定しているレースを日付昇順で収集し、as-of 特徴量を組む
-   *
-   * @param excludeRaceId - 学習から除外するレースID（予測対象レースの自己学習を防ぐ）
-   */
-  private collectTrainingRaces(excludeRaceId?: number): TrainingRace[] {
+  /** 結果が確定しているレースを日付昇順で収集し、as-of 特徴量を組む */
+  private collectTrainingRaces(): TrainingRace[] {
     // getRacesWithResults は日付降順。時系列検証のため昇順に直す
     const ordered = orderRacesByDateAscending(this.raceRepo.getRacesWithResults(false));
 
@@ -151,8 +150,6 @@ export class MachineLearningModel {
     let firstError: string | null = null;
 
     for (const race of ordered) {
-      if (excludeRaceId != null && race.id === excludeRaceId) continue;
-
       let featureSet: RaceFeatureSet | null = null;
       try {
         featureSet = this.featureBuilder.buildForRace(race.id, race.race_date);
@@ -193,6 +190,7 @@ export class MachineLearningModel {
       raceDate: race.race_date,
       raceName: race.race_name,
       marketProbSource: featureSet.marketProbSource,
+      fieldSize: featureSet.fieldSize,
       samples
     };
   }
@@ -214,7 +212,10 @@ export class MachineLearningModel {
    * 汎化性能は `walkForwardValidate()` で測ること。
    */
   async trainModels(options: TrainOptions = {}, excludeRaceId?: number): Promise<ModelStats> {
-    const races = this.collectTrainingRaces(excludeRaceId);
+    const allRaces = this.collectTrainingRaces();
+    // 穴馬候補は対象の日より前しか使わないので、除外前の全レースを渡し、集め直しを避ける
+    this.longshotFinder = new LongshotFinder(allRaces);
+    const races = allRaces.filter(r => r.raceId !== excludeRaceId);
     const samples = races.flatMap(r => r.samples);
     this.trainedExcludeRaceId = excludeRaceId;
 
@@ -330,6 +331,19 @@ export class MachineLearningModel {
     }
 
     return predictWithModel(set.rows, model, this.computeFeatureImportance(model.win));
+  }
+
+  /**
+   * 人気薄の馬を、人気の割に評価が高い順に並べる
+   *
+   * @returns レースまたは出走馬が無ければ null
+   */
+  rateLongshots(raceId: number): LongshotResult | null {
+    const set = this.featureBuilder.buildForRace(raceId);
+    if (!set) return null;
+
+    this.longshotFinder ??= new LongshotFinder(this.collectTrainingRaces());
+    return this.longshotFinder.rate(set);
   }
 
   /** モデルが学習済みか */

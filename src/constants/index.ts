@@ -4,5 +4,5 @@
 
 export * from './ScoringConstants';
 export * from './DistanceConstants';
-export * from './MLConstants';
+export * from './LongshotConstants';
 export * from './FetchConstants';

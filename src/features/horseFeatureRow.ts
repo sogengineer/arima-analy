@@ -263,6 +263,7 @@ export function buildHorseFeatureRow(
     horseNumber: entry.horse_number,
     features,
     vector: toVector(features),
-    payoutWinOdds: context.payoutOddsMap.get(entry.horse_id) ?? features.winOdds
+    payoutWinOdds: context.payoutOddsMap.get(entry.horse_id) ?? features.winOdds,
+    popularity: context.popularities[index]
   };
 }
