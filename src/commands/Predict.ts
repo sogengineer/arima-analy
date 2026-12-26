@@ -16,11 +16,16 @@
 
 import { DatabaseConnection } from '@/database/DatabaseConnection';
 import { RaceQueryRepository } from '@/repositories/queries/RaceQueryRepository';
-import { BLEND_RATIO_LABEL } from '@/models/FinalProbability';
 import { MachineLearningModel, type PredictionResult } from '@/models/MachineLearningModel';
 import { LongshotRecordAggregateRepository } from '@/repositories/aggregates/LongshotRecordAggregateRepository';
 import { displayLongshotFailure, displayLongshotPicks } from './longshots/display';
 import { recordPrediction } from './longshots/recording';
+import {
+  lacksMarket,
+  NO_MARKET_NOTICE,
+  printMlBreakdown,
+  printPredictionTable
+} from './predict/display';
 
 /** 馬券推奨の閾値（レース内正規化済み確率に対する基準） */
 export const RECOMMENDATION_THRESHOLDS = {
@@ -35,14 +40,6 @@ export const RECOMMENDATION_THRESHOLDS = {
 export interface PredictOptions {
   /** 対象レースID */
   race?: string;
-}
-
-/** 市場の情報が無いまま予測したことの断り */
-export const NO_MARKET_NOTICE = '人気・オッズが未発表のため、MLだけで予測';
-
-/** 人気もオッズも無いレースの予測か（市場の列は意味を持たない） */
-export function lacksMarket(predictions: PredictionResult[]): boolean {
-  return predictions[0]?.features.marketProbSource === 'uniform';
 }
 
 export class Predict {
@@ -98,7 +95,8 @@ export class Predict {
         console.log(`ℹ️  ${NO_MARKET_NOTICE}\n`);
       }
 
-      this.displayPredictions(predictions);
+      printPredictionTable(predictions, this.ml.isTrained());
+      printMlBreakdown(predictions);
       this.suggestBettingStrategy(predictions);
       this.showLongshots(race);
     } catch (error) {
@@ -134,40 +132,6 @@ export class Predict {
     for (const race of races) {
       console.log(`  ${race.id}: ${race.race_date} ${race.venue_name} ${race.race_name}`);
     }
-  }
-
-  private displayPredictions(predictions: PredictionResult[]): void {
-    console.log('🎯 予測結果（単勝はレース内合計100%、複勝は合計300%）');
-    console.log('='.repeat(81));
-    console.log('順位 馬番 馬名            単勝     複勝     ML評価   市場     妙味');
-    console.log('-'.repeat(81));
-
-    const noMarket = lacksMarket(predictions);
-    predictions.forEach((pred, index) => {
-      const rank = (index + 1).toString().padStart(2);
-      const num = (pred.horseNumber?.toString() ?? '--').padStart(3).padEnd(4);
-      const name = pred.horseName.padEnd(14);
-      const win = `${(pred.winProbability * 100).toFixed(1).padStart(5)}%`;
-      const show = `${(pred.showProbability * 100).toFixed(1).padStart(6)}%`;
-      const ml =
-        pred.mlWinProbability === null
-          ? '-'.padStart(7)
-          : `${(pred.mlWinProbability * 100).toFixed(1).padStart(6)}%`;
-      const edge = pred.winProbability - pred.marketImpliedProb;
-      const market = noMarket
-        ? '-'.padStart(7)
-        : `${(pred.marketImpliedProb * 100).toFixed(1).padStart(6)}%`;
-      const edgeStr = noMarket
-        ? '-'.padStart(8)
-        : `${edge >= 0 ? '+' : ''}${(edge * 100).toFixed(1)}pt`.padStart(8);
-
-      console.log(`${rank}位 ${num} ${name} ${win} ${show} ${ml} ${market} ${edgeStr}`);
-    });
-
-    console.log('');
-    if (noMarket || !this.ml.isTrained()) return;
-    console.log(`※ 最終確率は、人気を使わないMLと市場確率を混ぜたもの（${BLEND_RATIO_LABEL}）`);
-    console.log('');
   }
 
   private suggestBettingStrategy(predictions: PredictionResult[]): void {

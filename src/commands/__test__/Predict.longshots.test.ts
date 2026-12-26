@@ -83,7 +83,7 @@ describe('predict の穴馬候補', () => {
 
     expect(first).toContain('番人気）: 評価は過去の人気薄の上位2.1%');
     expect(first).toContain('bun start longshots');
-    expect(first).toContain('順位 馬番');
+    expect(first).toContain('馬番 馬名');
     expect(records().map(r => [r.is_candidate, r.before_result])).toEqual([[1, 1], [0, 1], [0, 1]]);
 
     stubRatings(upcoming, 0.3);

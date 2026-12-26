@@ -4,7 +4,12 @@ import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { createTestDb, type TestDatabase } from '@/test/helpers/testDb';
 import { seedSyntheticRaces } from '@/test/helpers/syntheticRaces';
 import { MachineLearningModel } from '@/models/MachineLearningModel';
-import { FeatureBuilder, FEATURE_NAMES, ML_FEATURE_NAMES } from '@/features/FeatureBuilder';
+import {
+  FeatureBuilder,
+  FEATURE_NAMES,
+  ML_FEATURE_INDICES,
+  ML_FEATURE_NAMES
+} from '@/features/FeatureBuilder';
 import { DEFAULT_L2 } from '@/models/MachineLearningConstants';
 import { ML_BASIS } from '@/models/ModelBasis';
 import { fitRaceModel } from '@/models/RaceModel';
@@ -102,8 +107,37 @@ describe('市場情報の有無と予測', () => {
       const changed = after.find(p => p.horseId === prediction.horseId);
       expect(prediction.mlWinProbability).not.toBeNull();
       expect(changed?.mlWinProbability).toBe(prediction.mlWinProbability);
+      expect(changed?.mlContributions).toEqual(prediction.mlContributions);
+      expect(changed?.popularity).not.toBe(prediction.popularity);
       expect(changed?.winProbability).not.toBeCloseTo(prediction.winProbability, 3);
     }
+  });
+
+  it('内訳の倍率の積をレース内で合計1にすると、ML評価になる', async () => {
+    const predictions = await ml.predict(addFutureRace(testDb, 1, [1.3, 12, 18, 25, 40, 60]));
+    const products = predictions.map(p => {
+      let product = 1;
+      for (const c of p.mlContributions ?? []) product *= c.multiplier;
+      return product;
+    });
+    const sum = total(products);
+
+    predictions.forEach((prediction, i) => {
+      expect(prediction.mlContributions?.map(c => c.name)).toEqual(
+        ML_FEATURE_INDICES.map(index => FEATURE_NAMES[index])
+      );
+      expect(products[i] / sum).toBeCloseTo(prediction.mlWinProbability ?? Number.NaN, 10);
+    });
+  });
+
+  it('内訳の倍率は、特徴量ごとにレースの平均が 1 になる', async () => {
+    const predictions = await ml.predict(addFutureRace(testDb, 1, [1.3, 12, 18, 25, 40, 60]));
+    const logsOf = (index: number) =>
+      predictions.map(p => Math.log(p.mlContributions?.[index].multiplier ?? Number.NaN));
+
+    for (const index of ML_FEATURE_INDICES.keys()) expect(total(logsOf(index))).toBeCloseTo(0, 10);
+    // 全部 1 のままでも上は通るので、差が付いている特徴量があることも見る
+    expect(Math.max(...ML_FEATURE_INDICES.keys().map(i => Math.max(...logsOf(i))))).toBeGreaterThan(0.01);
   });
 
   it('同じモデル・同じレースなら、検証側と予測側の単勝・複勝確率が一致する', () => {

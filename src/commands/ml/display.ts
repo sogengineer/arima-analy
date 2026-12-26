@@ -4,7 +4,7 @@
 
 import { BLEND_RATIO_LABEL } from '@/models/FinalProbability';
 import type { PredictionResult } from '@/models/MachineLearningModel';
-import { lacksMarket, NO_MARKET_NOTICE } from '@/commands/Predict';
+import { lacksMarket, NO_MARKET_NOTICE } from '@/commands/predict/display';
 
 /**
  * 順位に対応するメダル表記を返す（4位以降は空白）

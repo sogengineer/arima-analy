@@ -2,11 +2,17 @@
  * レース1件に確率を付与する（学習済みモデルと固定のベースライン）
  */
 
-import type { RaceFeatureSet } from '@/features/FeatureBuilder';
+import { FEATURE_NAMES, ML_FEATURE_INDICES, type RaceFeatureSet } from '@/features/FeatureBuilder';
 import type { MarketProbSource } from '@/features/MarketProbability';
-import type { MLFeatures, PredictionResult, ScoredRace, TrainingSample } from './MachineLearningTypes';
+import type {
+  MLFeatures,
+  MlContribution,
+  PredictionResult,
+  ScoredRace,
+  TrainingSample
+} from './MachineLearningTypes';
 import { calibrateShowProbabilities, softmax } from './MachineLearningMath';
-import { raceWinProbabilities, type RaceModel } from './RaceModel';
+import { raceWinProbabilities, winMultipliers, type RaceModel } from './RaceModel';
 import { finalWinProbabilities } from './FinalProbability';
 import { showProbabilities } from './ShowProbability';
 
@@ -73,7 +79,7 @@ export function predictFromMarket(
   importance: FeatureImportance
 ): PredictionResult[] {
   const winProbs = rows.map(row => row.features.marketImpliedProb);
-  return toPredictions(rows, { winProbs, mlProbs: null }, importance);
+  return toPredictions(rows, { winProbs, mlProbs: null, mlContributions: null }, importance);
 }
 
 /** 学習済みMLと市場を混ぜた最終確率を付け、単勝確率の降順で返す */
@@ -83,13 +89,26 @@ export function predictWithModel(
   importance: FeatureImportance
 ): PredictionResult[] {
   const mlProbs = raceWinProbabilities(rows, ml);
-  return toPredictions(rows, { winProbs: blendWithMarket(rows, mlProbs), mlProbs }, importance);
+  const mlContributions = toContributions(winMultipliers(rows, ml));
+  const winProbs = blendWithMarket(rows, mlProbs);
+  return toPredictions(rows, { winProbs, mlProbs, mlContributions }, importance);
+}
+
+/** MLが使う特徴量の倍率だけを、名前を付けて取り出す */
+function toContributions(multipliers: number[][]): MlContribution[][] {
+  return multipliers.map(row =>
+    ML_FEATURE_INDICES.map(i => ({ name: FEATURE_NAMES[i], multiplier: row[i] }))
+  );
 }
 
 /** 行と同じ並びの確率を予測結果にする */
 function toPredictions(
   rows: RaceFeatureSet['rows'],
-  probs: { winProbs: number[]; mlProbs: number[] | null },
+  probs: {
+    winProbs: number[];
+    mlProbs: number[] | null;
+    mlContributions: MlContribution[][] | null;
+  },
   importance: FeatureImportance
 ): PredictionResult[] {
   const showProbs = showProbabilities(probs.winProbs);
@@ -102,6 +121,8 @@ function toPredictions(
       showProbability: showProbs[i],
       mlWinProbability: probs.mlProbs?.[i] ?? null,
       marketImpliedProb: row.features.marketImpliedProb,
+      popularity: row.popularity,
+      mlContributions: probs.mlContributions?.[i] ?? null,
       ruleTotalScore: row.features.ruleTotalScore * 100,
       features: row.features,
       featureImportance: importance

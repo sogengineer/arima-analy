@@ -256,6 +256,14 @@ export interface AdoptionGate {
   ruleTop1: number;
 }
 
+/** ML評価に1つの特徴量が与えた影響 */
+export interface MlContribution {
+  /** 特徴量名（`FEATURE_NAMES` のうちMLが使うもの） */
+  name: string;
+  /** レース平均の馬と比べた勝ちやすさの倍率（1より大きければ評価を上げた） */
+  multiplier: number;
+}
+
 /** 1頭分の予測結果 */
 export interface PredictionResult {
   horseId: number;
@@ -269,6 +277,10 @@ export interface PredictionResult {
   showProbability: number;
   /** 市場の暗黙勝率（控除率補正済み） */
   marketImpliedProb: number;
+  /** このレースでの人気順位。分からなければ null */
+  popularity: number | null;
+  /** ML評価の内訳（`ML_FEATURE_INDICES` の順）。未学習なら null */
+  mlContributions: MlContribution[] | null;
   /** ルールベース総合スコア（0-100） */
   ruleTotalScore: number;
   features: MLFeatures;

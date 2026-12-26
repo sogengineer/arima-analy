@@ -10,7 +10,7 @@
 import type { LogisticModel, TrainingRace, TrainOptions } from './MachineLearningTypes';
 import type { BasisRow, ModelBasis } from './ModelBasis';
 import { linearScore, trainConditionalLogit, type ChoiceSet } from './ConditionalLogit';
-import { clampProbability, softmax } from './MachineLearningMath';
+import { clampProbability, softmax, standardize, sumOf } from './MachineLearningMath';
 
 export interface RaceModel {
   basis: ModelBasis;
@@ -59,4 +59,18 @@ export function fitRaceModel(
 /** 1レース分の単勝確率（合計1） */
 export function raceWinProbabilities(rows: BasisRow[], model: RaceModel): number[] {
   return softmax(winUtilities(rows, model.basis, model.win));
+}
+
+/**
+ * 特徴量ごとの、勝ちやすさへの倍率（レース平均の馬を 1 とする）
+ *
+ * @remarks
+ * 効用は特徴量ごとの和なので、指数を取ると積に分かれる。
+ * @returns 行と同じ並び。内側は `row.vector` と同じ並びで、使わない特徴量は 1
+ */
+export function winMultipliers(rows: BasisRow[], model: RaceModel): number[][] {
+  const { mean, std, weights } = model.win;
+  const zs = rows.map(row => standardize(model.basis.mask(row.vector), mean, std));
+  const centers = (zs[0] ?? []).map((_, j) => sumOf(zs.map(z => z[j])) / zs.length);
+  return zs.map(z => z.map((value, j) => Math.exp(weights[j] * (value - centers[j]))));
 }
