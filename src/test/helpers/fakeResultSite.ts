@@ -45,10 +45,18 @@ export function fakeSite({ dates = june(2), robots = failed(404), resultAt }: Si
   return { transport, requests };
 }
 
+/** PC が休止している期間（時計の開始からのミリ秒） */
+export interface Suspension {
+  from: number;
+  until: number;
+}
+
 /**
  * 待つ代わりに進む時計。同時に待つ処理があれば、早く起きるものから順に起こす
+ *
+ * @param suspensions 休止中はタイマーが起きず、戻った時刻にまとめて起きる（from の早い順に並べる）
  */
-export function virtualClock() {
+export function virtualClock(suspensions: readonly Suspension[] = []) {
   let elapsed = 0;
   const timers: { at: number; wake: () => void }[] = [];
   const fire = (): void => {
@@ -60,7 +68,11 @@ export function virtualClock() {
   };
   const sleep = (ms: number): Promise<void> =>
     new Promise(wake => {
-      timers.push({ at: elapsed + ms, wake });
+      let at = elapsed + ms;
+      for (const { from, until } of suspensions) {
+        if (at > from && at < until) at = until;
+      }
+      timers.push({ at, wake });
       setImmediate(fire);
     });
   return { elapsed: () => elapsed, sleep };

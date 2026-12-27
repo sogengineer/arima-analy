@@ -24,5 +24,7 @@ export const RESULT_FETCH_POLICY = {
   /** 保存先は固定し、外からパスを受け取らない */
   saveDir: 'data/results',
   /** 送った記録。保存先に置き、実行をまたいで間隔と1日の上限を守る */
-  logFileName: '.fetch-log.json'
+  logFileName: '.fetch-log.json',
+  /** 同時に1つだけ動かすロックは、保存先の隣に `${saveDir}` + この接尾辞で置く（保存先はページと記録だけにする） */
+  lockSuffix: '.lock.sqlite'
 } as const;

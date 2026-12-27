@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RESULT_FETCH_POLICY } from '@/constants/FetchConstants';
 import { FetchHalt } from '@/utils/FetchHalt';
+import { FetchLock } from '@/utils/FetchLock';
 import { FetchLog } from '@/utils/FetchLog';
 import { JRAFetcher } from '@/utils/JRAFetcher';
 import { toJapanTime } from '@/utils/japanTime';
@@ -53,6 +54,22 @@ export class FetchResults {
       return;
     }
 
+    let lock: FetchLock;
+    try {
+      lock = FetchLock.acquire(`${this.saveDir}${RESULT_FETCH_POLICY.lockSuffix}`);
+    } catch (error) {
+      reportStop(error);
+      return;
+    }
+    try {
+      await this.fetchMonth(yearMonth, maxRequests);
+    } finally {
+      lock.release();
+    }
+  }
+
+  /** 送信の記録を読み書きするので、ロックを持っている間だけ呼ぶ */
+  private async fetchMonth(yearMonth: string, maxRequests: number): Promise<void> {
     const log = new FetchLog(join(this.saveDir, RESULT_FETCH_POLICY.logFileName));
     const session = new PoliteSession({
       transport: this.transport, now: this.now, sleep: this.sleep, log, maxRequests
