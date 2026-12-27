@@ -12,6 +12,7 @@ import {
   type MonitoredColumn,
   type MonitoredTable
 } from '@/repositories/queries/DataStatusQueryRepository';
+import { padVisualEnd, visualWidth } from '@/utils/displayWidth';
 
 /** MLが成立する最低ライン（設計書「1. データ量の実態」） */
 const MIN_ROWS_FOR_ML = 3000;
@@ -109,7 +110,7 @@ export class DataStatus {
         const denominator = denominatorFor(target.table, totals);
         const nulls = this.countNulls(target);
         const rate = denominator > 0 ? nulls / denominator : 1;
-        console.log(`  ${marker(rate, target.note)} ${pad(target.label, width)}${percent(rate).padStart(7)}  (${nulls.toLocaleString()} / ${denominator.toLocaleString()})`);
+        console.log(`  ${marker(rate, target.note)} ${padVisualEnd(target.label, width)}${percent(rate).padStart(7)}  (${nulls.toLocaleString()} / ${denominator.toLocaleString()})`);
         if (target.note && rate > 0) {
           console.log(`     └ ${target.note}`);
         }
@@ -179,15 +180,6 @@ function percent(rate: number): string {
   return `${(rate * 100).toFixed(1)}%`;
 }
 
-/** 日本語（全角）を2桁として数えた表示幅 */
-function visualWidth(text: string): number {
-  let width = 0;
-  for (const ch of text) {
-    width += ch.charCodeAt(0) > 0xff ? 2 : 1;
-  }
-  return width;
-}
-
 /**
  * null率に応じた記号
  *
@@ -206,8 +198,4 @@ function denominatorFor(table: NullRate['table'], totals: Totals): number {
   if (table === 'races') return totals.races;
   if (table === 'race_entries') return totals.entries;
   return totals.results;
-}
-
-function pad(text: string, width: number): string {
-  return text + ' '.repeat(Math.max(1, width - visualWidth(text)));
 }
