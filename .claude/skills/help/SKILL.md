@@ -51,7 +51,7 @@ description: 有馬記念分析システムで利用可能なスキル一覧と�
 
 | コマンド | 説明 |
 |----------|------|
-| `bun start predict --race <id>` | 予測と買い目の案、穴馬候補（MLと市場を4対6で混ぜる） |
+| `bun start predict --race <id>` | 予測と買い目の判定、穴馬候補（MLと市場を4対6で混ぜる） |
 | `bun start longshots` | 穴馬候補の成績を表示 |
 | `bun start fetch-results <YYYY-MM>` | 過去のレース結果ページを取得（MLの学習用） |
 | `bun start import-results data/results` | 取得した結果ページをDBに取り込む |
