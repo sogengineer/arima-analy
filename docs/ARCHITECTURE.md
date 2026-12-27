@@ -425,6 +425,8 @@ src/
 │   ├── JRAFetcher.ts           # JRA HTML取得
 │   ├── JRAResultPageParser.ts  # レース結果ページの解析
 │   ├── PoliteSession.ts        # JRAに迷惑をかけない間隔・上限・時間帯の決まり
+│   ├── FetchLog.ts             # 送信の記録。実行をまたいで間隔と1日の件数を守る
+│   ├── FetchLock.ts            # fetch-results を同時に1つだけ動かすロック
 │   └── HorseDataExtractor.ts   # データ抽出
 │
 ├── types/                       # 型定義

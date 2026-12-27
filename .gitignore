@@ -20,6 +20,7 @@ build/
 *.db
 *.sqlite
 *.sqlite3
+*.sqlite-journal
 
 # Extracted data files
 data/extracted-*.json

@@ -78,7 +78,7 @@ export class PoliteSession {
     return result;
   }
 
-  /** 送る予定の時刻を記録してから、その時刻まで待つ */
+  /** 送る予定の時刻を記録してから待ち、起きたら実際に送る時刻を記録する */
   private async waitForTurn(): Promise<void> {
     const { log, maxRequests, sleep } = this.options;
     // 1日の上限と両方に当たるときは、続きが明日になることを伝える
@@ -94,6 +94,7 @@ export class PoliteSession {
     if (wait > 0) await sleep(wait);
     // PC の休止などで、予定より大きく遅れて起きることがある
     this.assertQuietHours();
+    log.recordSending(this.options.now());
   }
 
   private async transmit(request: TransportRequest): Promise<FetchResult> {

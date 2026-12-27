@@ -2,8 +2,8 @@
  * 送ったリクエストの記録。実行をまたいで、送信の間隔と1日の件数を守る
  *
  * @remarks
- * ロックファイルは作らない。送る直前に読み直し、送る予定の時刻を先に書くことで、
- * 同時に動く別の実行が後ろの時刻を選ぶようにする。読み書きの間に await を挟まないこと。
+ * 同時に読み書きするのは1つの実行だけ（FetchLock）。
+ * 送る前に数えて書くので、途中で落ちても件数と間隔は残る。
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ interface LogState {
   date: string;
   /** その日に送ったリクエスト数。送る前に数えるので、失敗したものも含む */
   count: number;
-  /** 直前のリクエストを受け取り終えた時刻か、次に送る予定の時刻の遅い方（エポックミリ秒） */
+  /** 次の間隔を数え始める時刻。送る予定、送った時刻、受け取り終えた時刻の順に書き直す（エポックミリ秒） */
   lastAt: number;
   /** 直前に従っていた間隔。robots.txt を読む前の1件目にも効かせる */
   intervalSeconds: number;
@@ -70,7 +70,21 @@ export class FetchLog {
     return sendAt;
   }
 
-  /** 別の実行が先の予定を書いていれば、早めない */
+  /** 待っている間に PC が休止すると、予定より後の時刻、時には翌日に送ることになる */
+  recordSending(now: Date): void {
+    const state = this.read();
+    const { date } = toJapanTime(now);
+    const movedToLaterDay = date > state.date;
+    this.write({
+      ...state,
+      // 予約で数えた1件を、送った日へ移す
+      date: movedToLaterDay ? date : state.date,
+      count: movedToLaterDay ? 1 : state.count,
+      lastAt: Math.max(state.lastAt, now.getTime())
+    });
+  }
+
+  /** 時計が戻っても、間隔を数え始める時刻を早めない */
   recordReceived(now: Date): void {
     const state = this.read();
     this.write({ ...state, lastAt: Math.max(state.lastAt, now.getTime()) });
