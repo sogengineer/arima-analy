@@ -22,7 +22,8 @@ function verdictLines(verdict: BetVerdict): string[] {
       const { favorite, rival } = verdict;
       return [
         `買い: ◎と○が、どちらもMLの${BET_ML_RANK_LIMIT}位以内です`,
-        `複勝: ◎${horseLabel(favorite)}（複勝${percent(favorite.showProbability)}）`,
+        // 複勝は7頭以下だと2着までしか当たらないので、当たる確率ではなく3着以内の確率と書く
+        `複勝: ◎${horseLabel(favorite)}（3着以内${percent(favorite.showProbability)}）`,
         `ワイド: ◎${horseLabel(favorite)} - ○${horseLabel(rival)}`
       ];
     }
