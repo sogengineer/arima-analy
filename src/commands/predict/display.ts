@@ -4,6 +4,7 @@
 
 import { BLEND_RATIO_LABEL } from '@/models/FinalProbability';
 import type { MlContribution, PredictionResult } from '@/models/MachineLearningModel';
+import { mlRankOf } from '@/models/MlRank';
 import { padVisualEnd } from '@/utils/displayWidth';
 
 /** 市場の情報が無いまま予測したことの断り */
@@ -49,17 +50,11 @@ export function agreementLabel(mlRank: number | null, popularity: number | null)
   return gap > 0 ? '★ ML推し' : '⚠️ 人気先行';
 }
 
-function mlRankOf(prediction: PredictionResult, predictions: PredictionResult[]): number | null {
-  const own = prediction.mlWinProbability;
-  if (own === null) return null;
-  return 1 + predictions.filter(p => (p.mlWinProbability ?? 0) > own).length;
-}
-
-function percent(rate: number): string {
+export function percent(rate: number): string {
   return `${(rate * 100).toFixed(1)}%`;
 }
 
-function horseLabel(prediction: PredictionResult): string {
+export function horseLabel(prediction: PredictionResult): string {
   const num = prediction.horseNumber?.toString().padStart(2) ?? '--';
   return `${num}番 ${prediction.horseName}`;
 }

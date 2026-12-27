@@ -101,7 +101,7 @@ describe('predict の穴馬候補', () => {
     const without = await predict(upcoming);
 
     expect(without).toContain('該当なし');
-    expect(beforePicks(without)).toContain('推奨馬券');
+    expect(beforePicks(without)).toContain('買い目の判定');
     expect(beforePicks(without)).toBe(beforePicks(withCandidate));
   });
 
@@ -153,7 +153,7 @@ describe('predict の穴馬候補', () => {
     });
     const output = await predict(upcoming);
 
-    expect(output).toContain('推奨馬券');
+    expect(output).toContain('買い目の判定');
     expect(output).toContain('評価できませんでした: 評価の失敗');
     expect(output).not.toContain('予測に失敗');
   });

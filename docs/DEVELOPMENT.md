@@ -43,7 +43,7 @@ arima/
 │   │   ├── AnalyzeTrack.ts         # 馬場分析
 │   │   ├── AnalyzeCourse.ts        # コース分析
 │   │   ├── CalculateScore.ts       # スコアリング
-│   │   ├── Predict.ts              # 1レースの予測と買い目の案
+│   │   ├── Predict.ts              # 1レースの予測と買い目の判定
 │   │   ├── TrackLongshots.ts       # 穴馬候補の記録と成績
 │   │   ├── ImportData.ts           # データインポート
 │   │   └── ExtractData.ts          # データ抽出

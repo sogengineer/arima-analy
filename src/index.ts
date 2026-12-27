@@ -86,7 +86,7 @@ program
 
 program
   .command('predict')
-  .description('1レースの確率・MLと人気の比較・買い目の案を表示')
+  .description('1レースの確率・MLと人気の比較・買い目の判定を表示')
   .option('-r, --race <id>', '対象レースID（数値またはレース名）')
   .action(async (options: { race?: string }) => {
     const command = new Predict();

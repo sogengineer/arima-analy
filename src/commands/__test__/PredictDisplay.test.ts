@@ -6,33 +6,9 @@ import {
   printPredictionTable
 } from '@/commands/predict/display';
 import { ML_FEATURE_NAMES } from '@/features/FeatureBuilder';
-import type { MlContribution, PredictionResult } from '@/models/MachineLearningModel';
+import type { MlContribution } from '@/models/MachineLearningModel';
+import { prediction } from '@/test/helpers/predictionResult';
 import { visualWidth } from '@/utils/displayWidth';
-
-type MarketSource = PredictionResult['features']['marketProbSource'];
-
-/** 表示に使う項目だけを持つ予測結果 */
-function prediction(
-  overrides: Partial<PredictionResult> = {},
-  marketProbSource: MarketSource = 'odds'
-): PredictionResult {
-  return {
-    horseId: 1,
-    horseName: 'テスト馬',
-    horseNumber: 1,
-    winProbability: 0.173,
-    showProbability: 0.4336,
-    mlWinProbability: 0.144,
-    marketImpliedProb: 0.181,
-    popularity: 1,
-    mlContributions: [],
-    ruleTotalScore: 50,
-    // 勝率は、値があっても画面に出ないことを確かめるために入れておく
-    features: { marketProbSource, jockeyWinRate: 0.333, trainerWinRate: 0.222 } as PredictionResult['features'],
-    featureImportance: [],
-    ...overrides
-  };
-}
 
 /** 未学習の予測結果 */
 const untrained = { mlWinProbability: null, mlContributions: null };

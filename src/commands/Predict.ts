@@ -8,7 +8,7 @@
  * レース文脈を無視した統計だったため廃止した。現在は:
  * - 単勝確率 = 人気を使わないMLと市場確率を混ぜた最終確率（**合計100%**）
  * - 複勝確率 = 単勝確率から Harville 式で計算（**合計300%**）
- * となり、推奨閾値もこの定義に合わせている。
+ * となる。買い目は `BetVerdict` の判定（買い／見送り／判定なし）に従う。
  *
  * 人気もオッズも無いレースは ML だけで予測し、市場との比較は出さない。
  * 穴馬候補は印・買い目とは別の欄に出し、結果を取り込む前の評価を記録する。
@@ -26,15 +26,12 @@ import {
   printMlBreakdown,
   printPredictionTable
 } from './predict/display';
+import { printBetVerdict } from './predict/verdictDisplay';
 
-/** 馬券推奨の閾値（レース内正規化済み確率に対する基準） */
+/** 予測の表示に使う閾値（レース内正規化済み確率に対する基準） */
 export const RECOMMENDATION_THRESHOLDS = {
-  /** 単勝を推奨する単勝確率 */
-  win: 0.25,
   /** 最終の単勝確率が市場よりどれだけ高ければ「市場より高く評価している馬」に挙げるか */
-  valueEdge: 0.03,
-  /** 複勝を推奨する3着以内確率 */
-  show: 0.5
+  valueEdge: 0.03
 } as const;
 
 export interface PredictOptions {
@@ -140,7 +137,6 @@ export class Predict {
     console.log('💡 投資戦略提案:');
     console.log('='.repeat(50));
 
-    const top = predictions[0];
     console.log('🥇 本命候補:');
     predictions.slice(0, 3).forEach((pred, index) => {
       console.log(
@@ -150,21 +146,7 @@ export class Predict {
 
     if (!lacksMarket(predictions)) this.displayValueHorses(predictions);
 
-    console.log('\n🎫 推奨馬券:');
-    if (top.winProbability >= RECOMMENDATION_THRESHOLDS.win) {
-      console.log(`  単勝: ${top.horseName}（単勝${(top.winProbability * 100).toFixed(1)}%）`);
-    }
-    const showCandidates = predictions.filter(
-      p => p.showProbability >= RECOMMENDATION_THRESHOLDS.show
-    );
-    if (showCandidates.length > 0) {
-      console.log(`  複勝: ${showCandidates.map(p => p.horseName).join(' / ')}`);
-    }
-    if (predictions.length >= 3) {
-      console.log(
-        `  3連複: ${predictions.slice(0, 3).map(p => p.horseName).join(' - ')}`
-      );
-    }
+    printBetVerdict(predictions);
 
     console.log('\n※ 確率の精度は `arima ml --validate` の採用ゲート（人気だけの予測との比較）で');
     console.log('   確認してください。');
